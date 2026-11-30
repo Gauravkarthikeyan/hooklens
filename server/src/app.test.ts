@@ -1,5 +1,5 @@
 import { afterEach, describe, expect, it } from "vitest";
-import { createApp, replayUrl } from "./app.js";
+import { createApp, parseResponse, replayUrl } from "./app.js";
 import { Store } from "./store.js";
 
 let stores: Store[] = [];
@@ -141,5 +141,36 @@ describe("replay", () => {
   it("builds replay URLs from base + path + query", () => {
     expect(replayUrl("http://localhost:3000", { path: "/a/b", query: "" }).toString()).toBe("http://localhost:3000/a/b");
     expect(replayUrl("http://localhost:3000/base/", { path: "/x", query: "q=1" }).toString()).toBe("http://localhost:3000/base/x?q=1");
+  });
+});
+
+describe("custom responses", () => {
+  it("answers with the configured status, body and content type", async () => {
+    const { app, inbox } = setup();
+    const set = await app.request(`/api/inboxes/${inbox.id}/response`, {
+      method: "PUT",
+      body: JSON.stringify({ status: 418, contentType: "text/plain", body: "short and stout", delayMs: 0 }),
+    });
+    expect(set.status).toBe(200);
+    const res = await app.request(`/h/${inbox.id}`, { method: "POST" });
+    expect(res.status).toBe(418);
+    expect(res.headers.get("content-type")).toBe("text/plain");
+    expect(res.headers.get("x-hooklens-id")).toBeTruthy();
+    expect(await res.text()).toBe("short and stout");
+  });
+
+  it("defaults to a JSON acknowledgement and waits when asked to", async () => {
+    const { app, inbox } = setup();
+    expect(((await (await app.request(`/h/${inbox.id}`, { method: "POST" })).json()) as { ok: boolean }).ok).toBe(true);
+    await app.request(`/api/inboxes/${inbox.id}/response`, { method: "PUT", body: JSON.stringify({ status: 200, delayMs: 120 }) });
+    const t = performance.now();
+    await app.request(`/h/${inbox.id}`, { method: "POST" });
+    expect(performance.now() - t).toBeGreaterThanOrEqual(110);
+  });
+
+  it("validates settings", () => {
+    expect(parseResponse({ status: 99 })).toMatch(/status/);
+    expect(parseResponse({ status: 200, delayMs: 60_000 })).toMatch(/delayMs/);
+    expect(parseResponse({ status: 201, body: "x" })).toEqual({ status: 201, contentType: "text/plain", body: "x", delayMs: 0 });
   });
 });

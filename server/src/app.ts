@@ -1,7 +1,7 @@
 import { EventEmitter } from "node:events";
 import { Hono, type Context } from "hono";
 import { streamSSE } from "hono/streaming";
-import type { CapturedRequest, Store } from "./store.js";
+import type { CapturedRequest, ResponseSettings, Store } from "./store.js";
 
 export interface AppOptions {
   store: Store;
@@ -43,7 +43,8 @@ export function createApp(opts: AppOptions) {
   // ---- capture: anything sent to /h/<inbox>[/any/path] is recorded --------
   const capture = async (c: Context) => {
     const inboxId = c.req.param("inbox")!;
-    if (!store.getInbox(inboxId)) return c.json({ error: "no such inbox" }, 404);
+    const inbox = store.getInbox(inboxId);
+    if (!inbox) return c.json({ error: "no such inbox" }, 404);
 
     // Answer CORS preflights for browser senders, but don't record them.
     if (c.req.method === "OPTIONS" && c.req.header("access-control-request-method")) {
@@ -68,7 +69,15 @@ export function createApp(opts: AppOptions) {
       ip: clientIp(c),
     });
     live.emit(inboxId, saved);
-    return c.json({ ok: true, id: saved.id }, 200, corsHeaders(c));
+
+    const { status, contentType, body: replyBody, delayMs } = inbox.response;
+    if (delayMs > 0) await new Promise((r) => setTimeout(r, delayMs));
+    // An empty configured body means the default acknowledgement.
+    const reply = replyBody === "" ? JSON.stringify({ ok: true, id: saved.id }) : replyBody;
+    return new Response(status === 204 || status === 304 ? null : reply, {
+      status,
+      headers: { ...corsHeaders(c), "content-type": replyBody === "" ? "application/json" : contentType, "x-hooklens-id": saved.id },
+    });
   };
   app.all("/h/:inbox", capture);
   app.all("/h/:inbox/*", capture);
@@ -95,6 +104,11 @@ export function createApp(opts: AppOptions) {
     const { name } = await c.req.json<{ name?: string }>();
     if (!name?.trim()) return c.json({ error: "name required" }, 400);
     return store.renameInbox(c.req.param("id"), name) ? c.json(store.getInbox(c.req.param("id"))) : c.json({ error: "not found" }, 404);
+  });
+  api.put("/inboxes/:id/response", async (c) => {
+    const parsed = parseResponse(await c.req.json().catch(() => null));
+    if (typeof parsed === "string") return c.json({ error: parsed }, 400);
+    return store.setResponse(c.req.param("id"), parsed) ? c.json(store.getInbox(c.req.param("id"))) : c.json({ error: "not found" }, 404);
   });
   api.delete("/inboxes/:id", (c) =>
     store.deleteInbox(c.req.param("id")) ? c.body(null, 204) : c.json({ error: "not found" }, 404),
@@ -178,6 +192,20 @@ export function createApp(opts: AppOptions) {
 
   app.route("/api", api);
   return app;
+}
+
+/** Validates a response-settings payload; returns an error message on failure. */
+export function parseResponse(input: unknown): ResponseSettings | string {
+  if (typeof input !== "object" || input === null) return "expected a JSON object";
+  const r = input as Record<string, unknown>;
+  const status = Number(r.status);
+  if (!Number.isInteger(status) || status < 200 || status > 599) return "status must be 200–599";
+  const delayMs = Number(r.delayMs ?? 0);
+  if (!Number.isInteger(delayMs) || delayMs < 0 || delayMs > 30_000) return "delayMs must be 0–30000";
+  const body = typeof r.body === "string" ? r.body : "";
+  if (body.length > 64_000) return "body must be under 64 KB";
+  const contentType = typeof r.contentType === "string" && r.contentType.trim() ? r.contentType.trim() : "text/plain";
+  return { status, contentType, body, delayMs };
 }
 
 /** target base + the captured subpath + the captured query. */

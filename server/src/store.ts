@@ -1,12 +1,29 @@
 import { randomBytes } from "node:crypto";
 import { DatabaseSync } from "node:sqlite";
 
+/** What the capture URL answers with. */
+export interface ResponseSettings {
+  status: number;
+  contentType: string;
+  body: string;
+  /** Wait this long before answering; handy for testing a sender's timeouts. */
+  delayMs: number;
+}
+
+export const DEFAULT_RESPONSE: ResponseSettings = {
+  status: 200,
+  contentType: "application/json",
+  body: "",
+  delayMs: 0,
+};
+
 export interface Inbox {
   id: string;
   name: string;
   createdAt: number;
   requestCount: number;
   lastRequestAt: number | null;
+  response: ResponseSettings;
 }
 
 export interface CapturedRequest {
@@ -52,7 +69,8 @@ export class Store {
       CREATE TABLE IF NOT EXISTS inboxes (
         id TEXT PRIMARY KEY,
         name TEXT NOT NULL,
-        created_at INTEGER NOT NULL
+        created_at INTEGER NOT NULL,
+        response TEXT
       );
       CREATE TABLE IF NOT EXISTS requests (
         id TEXT PRIMARY KEY,
@@ -74,13 +92,17 @@ export class Store {
   createInbox(name?: string): Inbox {
     const inbox = { id: newId(), name: name?.trim() || "Untitled inbox", createdAt: Date.now() };
     this.db.prepare("INSERT INTO inboxes (id, name, created_at) VALUES (?, ?, ?)").run(inbox.id, inbox.name, inbox.createdAt);
-    return { ...inbox, requestCount: 0, lastRequestAt: null };
+    return { ...inbox, requestCount: 0, lastRequestAt: null, response: { ...DEFAULT_RESPONSE } };
+  }
+
+  setResponse(id: string, response: ResponseSettings): boolean {
+    return this.db.prepare("UPDATE inboxes SET response = ? WHERE id = ?").run(JSON.stringify(response), id).changes > 0;
   }
 
   listInboxes(): Inbox[] {
     const rows = this.db
       .prepare(
-        `SELECT i.id, i.name, i.created_at, COUNT(r.id) AS n, MAX(r.received_at) AS last
+        `SELECT i.id, i.name, i.created_at, i.response, COUNT(r.id) AS n, MAX(r.received_at) AS last
          FROM inboxes i LEFT JOIN requests r ON r.inbox_id = i.id
          GROUP BY i.id ORDER BY COALESCE(MAX(r.received_at), i.created_at) DESC`,
       )
@@ -91,7 +113,7 @@ export class Store {
   getInbox(id: string): Inbox | undefined {
     const row = this.db
       .prepare(
-        `SELECT i.id, i.name, i.created_at, COUNT(r.id) AS n, MAX(r.received_at) AS last
+        `SELECT i.id, i.name, i.created_at, i.response, COUNT(r.id) AS n, MAX(r.received_at) AS last
          FROM inboxes i LEFT JOIN requests r ON r.inbox_id = i.id
          WHERE i.id = ? GROUP BY i.id`,
       )
@@ -178,6 +200,7 @@ function toInbox(row: Record<string, unknown>): Inbox {
     createdAt: Number(row.created_at),
     requestCount: Number(row.n ?? 0),
     lastRequestAt: row.last == null ? null : Number(row.last),
+    response: row.response == null ? { ...DEFAULT_RESPONSE } : { ...DEFAULT_RESPONSE, ...JSON.parse(String(row.response)) },
   };
 }
 
