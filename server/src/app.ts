@@ -1,0 +1,205 @@
+import { EventEmitter } from "node:events";
+import { Hono, type Context } from "hono";
+import { streamSSE } from "hono/streaming";
+import type { CapturedRequest, Store } from "./store.js";
+
+export interface AppOptions {
+  store: Store;
+  /** If set, /api/* requires `Authorization: Bearer <token>` (or ?token= for EventSource). */
+  token?: string;
+  /** Largest body accepted at a capture URL, in bytes. */
+  maxBodyBytes?: number;
+  /** For tests: what fetch() replay uses. */
+  fetchImpl?: typeof fetch;
+}
+
+/** Headers that describe one hop, not the request; never forwarded on replay. */
+const HOP_BY_HOP = new Set([
+  "host",
+  "connection",
+  "content-length",
+  "keep-alive",
+  "proxy-connection",
+  "transfer-encoding",
+  "upgrade",
+  "te",
+  "trailer",
+]);
+
+/** What the list view and the live stream carry: everything but the body. */
+export function summary(r: CapturedRequest) {
+  const { bodyBase64: _body, ...rest } = r;
+  return rest;
+}
+
+export function createApp(opts: AppOptions) {
+  const { store, token } = opts;
+  const maxBody = opts.maxBodyBytes ?? 1024 * 1024;
+  const doFetch = opts.fetchImpl ?? fetch;
+  const live = new EventEmitter();
+  live.setMaxListeners(0);
+  const app = new Hono();
+
+  // ---- capture: anything sent to /h/<inbox>[/any/path] is recorded --------
+  const capture = async (c: Context) => {
+    const inboxId = c.req.param("inbox")!;
+    if (!store.getInbox(inboxId)) return c.json({ error: "no such inbox" }, 404);
+
+    // Answer CORS preflights for browser senders, but don't record them.
+    if (c.req.method === "OPTIONS" && c.req.header("access-control-request-method")) {
+      return new Response(null, { status: 204, headers: corsHeaders(c) });
+    }
+
+    const body = new Uint8Array(await c.req.arrayBuffer());
+    if (body.byteLength > maxBody) {
+      return c.json({ error: `body larger than ${maxBody} bytes` }, 413);
+    }
+    const url = new URL(c.req.url);
+    const prefix = `/h/${inboxId}`;
+    const saved = store.addRequest({
+      inboxId,
+      method: c.req.method,
+      path: url.pathname.slice(prefix.length) || "/",
+      query: url.search.replace(/^\?/, ""),
+      headers: [...c.req.raw.headers.entries()],
+      bodyBase64: Buffer.from(body).toString("base64"),
+      bodySize: body.byteLength,
+      contentType: c.req.header("content-type") ?? null,
+      ip: clientIp(c),
+    });
+    live.emit(inboxId, saved);
+    return c.json({ ok: true, id: saved.id }, 200, corsHeaders(c));
+  };
+  app.all("/h/:inbox", capture);
+  app.all("/h/:inbox/*", capture);
+
+  // ---- admin API --------------------------------------------------------------
+  const api = new Hono();
+  api.use("*", async (c, next) => {
+    if (!token) return next();
+    const given = c.req.header("authorization")?.replace(/^Bearer\s+/i, "") ?? c.req.query("token");
+    if (given !== token) return c.json({ error: "unauthorized" }, 401);
+    return next();
+  });
+
+  api.get("/inboxes", (c) => c.json(store.listInboxes()));
+  api.post("/inboxes", async (c) => {
+    const { name } = await c.req.json<{ name?: string }>().catch(() => ({ name: undefined }));
+    return c.json(store.createInbox(name), 201);
+  });
+  api.get("/inboxes/:id", (c) => {
+    const inbox = store.getInbox(c.req.param("id"));
+    return inbox ? c.json(inbox) : c.json({ error: "not found" }, 404);
+  });
+  api.patch("/inboxes/:id", async (c) => {
+    const { name } = await c.req.json<{ name?: string }>();
+    if (!name?.trim()) return c.json({ error: "name required" }, 400);
+    return store.renameInbox(c.req.param("id"), name) ? c.json(store.getInbox(c.req.param("id"))) : c.json({ error: "not found" }, 404);
+  });
+  api.delete("/inboxes/:id", (c) =>
+    store.deleteInbox(c.req.param("id")) ? c.body(null, 204) : c.json({ error: "not found" }, 404),
+  );
+
+  api.get("/inboxes/:id/requests", (c) => {
+    const limit = Math.min(200, Math.max(1, Number(c.req.query("limit") ?? 50)));
+    const before = c.req.query("before");
+    return c.json(store.listRequests(c.req.param("id"), limit, before ? Number(before) : undefined).map(summary));
+  });
+  api.delete("/inboxes/:id/requests", (c) => c.json({ deleted: store.clearInbox(c.req.param("id")) }));
+
+  api.get("/requests/:id", (c) => {
+    const r = store.getRequest(c.req.param("id"));
+    return r ? c.json(r) : c.json({ error: "not found" }, 404);
+  });
+  api.delete("/requests/:id", (c) =>
+    store.deleteRequest(c.req.param("id")) ? c.body(null, 204) : c.json({ error: "not found" }, 404),
+  );
+
+  // Live updates: one SSE event per captured request.
+  api.get("/inboxes/:id/stream", (c) => {
+    const inboxId = c.req.param("id");
+    if (!store.getInbox(inboxId)) return c.json({ error: "not found" }, 404);
+    return streamSSE(c, async (stream) => {
+      const onRequest = (r: CapturedRequest) => {
+        void stream.writeSSE({ event: "request", data: JSON.stringify(summary(r)), id: r.id });
+      };
+      live.on(inboxId, onRequest);
+      stream.onAbort(() => {
+        live.off(inboxId, onRequest);
+      });
+      await stream.writeSSE({ event: "ready", data: "{}" });
+      while (!stream.aborted) {
+        await stream.sleep(15_000);
+        if (!stream.aborted) await stream.writeSSE({ event: "ping", data: "{}" });
+      }
+    });
+  });
+
+  // Replay a captured request against another base URL (usually localhost).
+  api.post("/requests/:id/replay", async (c) => {
+    const r = store.getRequest(c.req.param("id"));
+    if (!r) return c.json({ error: "not found" }, 404);
+    const { target } = await c.req.json<{ target?: string }>().catch(() => ({ target: undefined }));
+    let url: URL;
+    try {
+      url = replayUrl(target ?? "", r);
+    } catch {
+      return c.json({ error: "target must be an http(s) URL, e.g. http://localhost:3000" }, 400);
+    }
+    const headers = new Headers(r.headers.filter(([k]) => !HOP_BY_HOP.has(k.toLowerCase())));
+    const hasBody = !["GET", "HEAD"].includes(r.method) && r.bodySize > 0;
+    const started = performance.now();
+    try {
+      const res = await doFetch(url, {
+        method: r.method,
+        headers,
+        body: hasBody ? Buffer.from(r.bodyBase64, "base64") : undefined,
+        redirect: "manual",
+        signal: AbortSignal.timeout(10_000),
+      });
+      const text = await res.text();
+      const limit = 100_000;
+      return c.json({
+        url: url.toString(),
+        status: res.status,
+        statusText: res.statusText,
+        headers: [...res.headers.entries()],
+        body: text.length > limit ? text.slice(0, limit) : text,
+        truncated: text.length > limit,
+        durationMs: Math.round(performance.now() - started),
+      });
+    } catch (err) {
+      return c.json(
+        { url: url.toString(), error: err instanceof Error ? err.message : String(err), durationMs: Math.round(performance.now() - started) },
+        502,
+      );
+    }
+  });
+
+  app.route("/api", api);
+  return app;
+}
+
+/** target base + the captured subpath + the captured query. */
+export function replayUrl(target: string, r: Pick<CapturedRequest, "path" | "query">): URL {
+  const base = new URL(target);
+  if (base.protocol !== "http:" && base.protocol !== "https:") throw new Error("bad protocol");
+  const url = new URL(base.pathname.replace(/\/$/, "") + r.path, base);
+  url.search = r.query;
+  return url;
+}
+
+function corsHeaders(c: Context): Record<string, string> {
+  return {
+    "access-control-allow-origin": "*",
+    "access-control-allow-methods": "GET, POST, PUT, PATCH, DELETE, OPTIONS",
+    "access-control-allow-headers": c.req.header("access-control-request-headers") ?? "*",
+  };
+}
+
+function clientIp(c: Context): string | null {
+  const forwarded = c.req.header("x-forwarded-for")?.split(",")[0]?.trim();
+  if (forwarded) return forwarded;
+  const incoming = (c.env as { incoming?: { socket?: { remoteAddress?: string } } } | undefined)?.incoming;
+  return incoming?.socket?.remoteAddress ?? null;
+}

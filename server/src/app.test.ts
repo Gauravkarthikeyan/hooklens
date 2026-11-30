@@ -1,0 +1,145 @@
+import { afterEach, describe, expect, it } from "vitest";
+import { createApp, replayUrl } from "./app.js";
+import { Store } from "./store.js";
+
+let stores: Store[] = [];
+afterEach(() => {
+  stores.forEach((s) => s.close());
+  stores = [];
+});
+
+function setup(opts: Partial<Parameters<typeof createApp>[0]> = {}) {
+  const store = new Store(":memory:", 3);
+  stores.push(store);
+  const app = createApp({ store, ...opts });
+  const inbox = store.createInbox("Stripe test");
+  return { app, store, inbox };
+}
+
+describe("capture", () => {
+  it("records method, subpath, query, headers and the exact body bytes", async () => {
+    const { app, inbox } = setup();
+    const res = await app.request(`/h/${inbox.id}/stripe/events?attempt=2`, {
+      method: "POST",
+      headers: { "content-type": "application/json", "stripe-signature": "t=1,v1=abc" },
+      body: JSON.stringify({ type: "invoice.paid" }),
+    });
+    expect(res.status).toBe(200);
+    const { id } = (await res.json()) as { id: string };
+
+    const detail = (await (await app.request(`/api/requests/${id}`)).json()) as Record<string, unknown>;
+    expect(detail).toMatchObject({ method: "POST", path: "/stripe/events", query: "attempt=2", contentType: "application/json" });
+    expect(detail.headers).toContainEqual(["stripe-signature", "t=1,v1=abc"]);
+    expect(Buffer.from(String(detail.bodyBase64), "base64").toString()).toBe('{"type":"invoice.paid"}');
+  });
+
+  it("keeps binary bodies intact", async () => {
+    const { app, inbox } = setup();
+    const bytes = new Uint8Array([0, 255, 1, 128, 10]);
+    const { id } = (await (await app.request(`/h/${inbox.id}`, { method: "PUT", body: bytes })).json()) as { id: string };
+    const detail = (await (await app.request(`/api/requests/${id}`)).json()) as { bodyBase64: string; path: string };
+    expect([...Buffer.from(detail.bodyBase64, "base64")]).toEqual([...bytes]);
+    expect(detail.path).toBe("/");
+  });
+
+  it("404s for unknown inboxes and 413s for huge bodies", async () => {
+    const { app, inbox } = setup({ maxBodyBytes: 10 });
+    expect((await app.request("/h/nope", { method: "POST" })).status).toBe(404);
+    expect((await app.request(`/h/${inbox.id}`, { method: "POST", body: "x".repeat(11) })).status).toBe(413);
+  });
+
+  it("answers CORS preflights without recording them", async () => {
+    const { app, store, inbox } = setup();
+    const res = await app.request(`/h/${inbox.id}`, {
+      method: "OPTIONS",
+      headers: { "access-control-request-method": "POST", origin: "https://example.com" },
+    });
+    expect(res.status).toBe(204);
+    expect(res.headers.get("access-control-allow-origin")).toBe("*");
+    expect(store.listRequests(inbox.id)).toHaveLength(0);
+  });
+
+  it("keeps only the newest requests per inbox", async () => {
+    const { app, store, inbox } = setup();
+    for (let i = 0; i < 5; i++) await app.request(`/h/${inbox.id}/n${i}`, { method: "POST" });
+    expect(store.listRequests(inbox.id).map((r) => r.path)).toEqual(["/n4", "/n3", "/n2"]);
+  });
+});
+
+describe("admin API", () => {
+  it("creates, lists, renames and deletes inboxes", async () => {
+    const { app } = setup();
+    const created = (await (await app.request("/api/inboxes", { method: "POST", body: JSON.stringify({ name: "GitHub" }) })).json()) as { id: string };
+    const list = (await (await app.request("/api/inboxes")).json()) as { name: string }[];
+    expect(list.map((i) => i.name).sort()).toEqual(["GitHub", "Stripe test"]);
+    const renamed = await app.request(`/api/inboxes/${created.id}`, { method: "PATCH", body: JSON.stringify({ name: "GH" }) });
+    expect(((await renamed.json()) as { name: string }).name).toBe("GH");
+    expect((await app.request(`/api/inboxes/${created.id}`, { method: "DELETE" })).status).toBe(204);
+    expect((await app.request(`/api/inboxes/${created.id}`)).status).toBe(404);
+  });
+
+  it("lists summaries without bodies, newest first", async () => {
+    const { app, inbox } = setup();
+    await app.request(`/h/${inbox.id}/a`, { method: "POST", body: "one" });
+    await app.request(`/h/${inbox.id}/b`, { method: "POST", body: "two" });
+    const list = (await (await app.request(`/api/inboxes/${inbox.id}/requests`)).json()) as Record<string, unknown>[];
+    expect(list.map((r) => r.path)).toEqual(["/b", "/a"]);
+    expect(list[0]).not.toHaveProperty("bodyBase64");
+    expect(list[0]!.bodySize).toBe(3);
+  });
+
+  it("requires the token when one is set, but capture stays open", async () => {
+    const { app, inbox } = setup({ token: "s3cret" });
+    expect((await app.request("/api/inboxes")).status).toBe(401);
+    expect((await app.request("/api/inboxes", { headers: { authorization: "Bearer s3cret" } })).status).toBe(200);
+    expect((await app.request("/api/inboxes?token=s3cret")).status).toBe(200);
+    expect((await app.request(`/h/${inbox.id}`, { method: "POST" })).status).toBe(200);
+  });
+});
+
+describe("replay", () => {
+  it("re-sends method, path, query, headers and body to the target", async () => {
+    let seen: Request | undefined;
+    const fetchImpl = (async (input: URL | RequestInfo, init?: RequestInit) => {
+      seen = new Request(input, init);
+      return new Response("handled", { status: 202, headers: { "x-app": "local" } });
+    }) as typeof fetch;
+    const { app, inbox } = setup({ fetchImpl });
+    const { id } = (await (
+      await app.request(`/h/${inbox.id}/hooks/github?x=1`, {
+        method: "POST",
+        headers: { "x-github-event": "push", "content-type": "application/json" },
+        body: '{"ref":"main"}',
+      })
+    ).json()) as { id: string };
+
+    const res = await app.request(`/api/requests/${id}/replay`, {
+      method: "POST",
+      body: JSON.stringify({ target: "http://localhost:3000/api" }),
+    });
+    const out = (await res.json()) as { status: number; body: string; url: string };
+    expect(out).toMatchObject({ status: 202, body: "handled", url: "http://localhost:3000/api/hooks/github?x=1" });
+    expect(seen!.method).toBe("POST");
+    expect(seen!.headers.get("x-github-event")).toBe("push");
+    expect(seen!.headers.get("host")).toBeNull();
+    expect(await seen!.text()).toBe('{"ref":"main"}');
+  });
+
+  it("reports unreachable targets as 502 with the error, and rejects bad targets", async () => {
+    const fetchImpl = (async () => {
+      throw new Error("connect ECONNREFUSED 127.0.0.1:3000");
+    }) as typeof fetch;
+    const { app, inbox } = setup({ fetchImpl });
+    const { id } = (await (await app.request(`/h/${inbox.id}`, { method: "POST" })).json()) as { id: string };
+    const res = await app.request(`/api/requests/${id}/replay`, { method: "POST", body: JSON.stringify({ target: "http://localhost:3000" }) });
+    expect(res.status).toBe(502);
+    expect(((await res.json()) as { error: string }).error).toContain("ECONNREFUSED");
+    const bad = await app.request(`/api/requests/${id}/replay`, { method: "POST", body: JSON.stringify({ target: "file:///etc/passwd" }) });
+    expect(bad.status).toBe(400);
+  });
+
+  it("builds replay URLs from base + path + query", () => {
+    expect(replayUrl("http://localhost:3000", { path: "/a/b", query: "" }).toString()).toBe("http://localhost:3000/a/b");
+    expect(replayUrl("http://localhost:3000/base/", { path: "/x", query: "q=1" }).toString()).toBe("http://localhost:3000/base/x?q=1");
+  });
+});
