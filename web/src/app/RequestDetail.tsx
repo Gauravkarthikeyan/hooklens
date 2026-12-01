@@ -62,10 +62,10 @@ export function RequestDetail({ requestId, onDeleted }: { requestId: string; onD
   return (
     <div className="flex min-h-0 flex-1 flex-col">
       <div className="border-b border-line px-5 pb-4 pt-5">
-        <div className="flex items-start gap-3">
+        <div className="flex flex-wrap items-start gap-x-3 gap-y-2">
           <MethodBadge method={req.method} className="mt-0.5 w-auto text-sm" />
           <p className="min-w-0 flex-1 break-all font-mono text-sm leading-6">{url}</p>
-          <div className="flex shrink-0 items-center gap-1">
+          <div className="flex shrink-0 items-center gap-1 max-sm:w-full max-sm:justify-end">
             <CopyButton text={toCurl(req, url)} label="Copy as curl" showLabel />
             <ConfirmDialog
               trigger={

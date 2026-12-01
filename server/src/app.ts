@@ -26,10 +26,37 @@ const HOP_BY_HOP = new Set([
   "trailer",
 ]);
 
-/** What the list view and the live stream carry: everything but the body. */
+/** Headers that name the event on common webhook senders. */
+const EVENT_HEADERS = ["x-github-event", "x-gitlab-event", "x-event-key", "x-shopify-topic", "x-event-type", "x-webhook-event"];
+
+/**
+ * A short label for the request list, so ten identical POST /webhooks rows can
+ * be told apart: the event name from a well-known header, or from a `type`,
+ * `event` or `action` field in a JSON body (Stripe, Slack events, GitHub actions).
+ */
+export function eventHint(r: Pick<CapturedRequest, "headers" | "bodyBase64" | "bodySize">): string | null {
+  const headers = new Map(r.headers.map(([k, v]) => [k.toLowerCase(), v]));
+  const fromHeader = EVENT_HEADERS.map((h) => headers.get(h)).find(Boolean);
+  let fromBody: string | undefined;
+  if (r.bodySize > 0 && r.bodySize <= 256 * 1024) {
+    try {
+      const body = JSON.parse(Buffer.from(r.bodyBase64, "base64").toString("utf8")) as Record<string, unknown>;
+      const pick = [body.type, body.event, (body.event as { type?: unknown } | undefined)?.type, body.action].find(
+        (v) => typeof v === "string" && v.length > 0 && v.length <= 80,
+      );
+      fromBody = pick as string | undefined;
+    } catch {
+      /* not JSON */
+    }
+  }
+  if (fromHeader && fromBody && fromBody !== fromHeader) return `${fromHeader} · ${fromBody}`;
+  return fromHeader ?? fromBody ?? null;
+}
+
+/** What the list view and the live stream carry: everything but the body, plus a hint. */
 export function summary(r: CapturedRequest) {
   const { bodyBase64: _body, ...rest } = r;
-  return rest;
+  return { ...rest, hint: eventHint(r) };
 }
 
 export function createApp(opts: AppOptions) {

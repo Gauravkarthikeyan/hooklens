@@ -1,5 +1,5 @@
 import { afterEach, describe, expect, it } from "vitest";
-import { createApp, parseResponse, replayUrl } from "./app.js";
+import { createApp, eventHint, parseResponse, replayUrl } from "./app.js";
 import { Store } from "./store.js";
 
 let stores: Store[] = [];
@@ -172,5 +172,30 @@ describe("custom responses", () => {
     expect(parseResponse({ status: 99 })).toMatch(/status/);
     expect(parseResponse({ status: 200, delayMs: 60_000 })).toMatch(/delayMs/);
     expect(parseResponse({ status: 201, body: "x" })).toEqual({ status: 201, contentType: "text/plain", body: "x", delayMs: 0 });
+  });
+});
+
+describe("eventHint", () => {
+  const b64 = (v: unknown) => Buffer.from(JSON.stringify(v)).toString("base64");
+  const hint = (headers: [string, string][], body?: unknown) =>
+    eventHint({ headers, bodyBase64: body === undefined ? "" : b64(body), bodySize: body === undefined ? 0 : 1 });
+
+  it("names the event from the body or a known header", () => {
+    expect(hint([], { type: "invoice.paid" })).toBe("invoice.paid");
+    expect(hint([], { event: { type: "app_mention" } })).toBe("app_mention");
+    expect(hint([["X-GitHub-Event", "push"]], { ref: "main" })).toBe("push");
+    expect(hint([["x-github-event", "pull_request"]], { action: "opened" })).toBe("pull_request · opened");
+  });
+
+  it("returns null when there is nothing to go on", () => {
+    expect(hint([], { amount: 1 })).toBeNull();
+    expect(eventHint({ headers: [], bodyBase64: Buffer.from("not json").toString("base64"), bodySize: 8 })).toBeNull();
+  });
+
+  it("is included in list summaries", async () => {
+    const { app, inbox } = setup();
+    await app.request(`/h/${inbox.id}`, { method: "POST", body: JSON.stringify({ type: "charge.refunded" }) });
+    const [first] = (await (await app.request(`/api/inboxes/${inbox.id}/requests`)).json()) as { hint: string }[];
+    expect(first!.hint).toBe("charge.refunded");
   });
 });

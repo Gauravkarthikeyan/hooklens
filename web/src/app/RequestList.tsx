@@ -31,7 +31,7 @@ export function RequestList({
   const shown = useMemo(() => {
     const q = filter.trim().toLowerCase();
     if (!requests || !q) return requests;
-    return requests.filter((r) => `${r.method} ${r.path}?${r.query} ${r.contentType ?? ""}`.toLowerCase().includes(q));
+    return requests.filter((r) => `${r.method} ${r.path}?${r.query} ${r.contentType ?? ""} ${r.hint ?? ""}`.toLowerCase().includes(q));
   }, [requests, filter]);
 
   // j/k and the arrow keys move through the list, like a mail client.
@@ -59,7 +59,7 @@ export function RequestList({
           <input
             value={filter}
             onChange={(e) => setFilter(e.target.value)}
-            placeholder="Filter by method, path, type"
+            placeholder="Filter by event, path, method"
             aria-label="Filter requests"
             className="h-8 w-full rounded-md border border-line bg-bg pl-8 pr-3 text-sm outline-none transition-colors placeholder:text-faint focus:border-accent"
           />
@@ -95,10 +95,16 @@ export function RequestList({
                     {r.path}
                     {r.query && <span className="text-faint">?{r.query}</span>}
                   </span>
-                  <span className="mt-0.5 flex gap-2 text-xs text-faint tabular-nums">
-                    <span>{relativeTime(r.receivedAt)}</span>
+                  <span className="mt-0.5 flex min-w-0 gap-2 text-xs text-faint tabular-nums">
+                    {r.hint && (
+                      <>
+                        <span className="truncate font-mono text-muted">{r.hint}</span>
+                        <span aria-hidden>·</span>
+                      </>
+                    )}
+                    <span className="shrink-0">{relativeTime(r.receivedAt)}</span>
                     <span aria-hidden>·</span>
-                    <span>{bytes(r.bodySize)}</span>
+                    <span className="shrink-0">{bytes(r.bodySize)}</span>
                   </span>
                 </span>
               </button>

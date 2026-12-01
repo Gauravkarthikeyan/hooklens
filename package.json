@@ -13,7 +13,8 @@
     "build": "tsc -p server && tsc --noEmit -p web && vite build",
     "start": "node server/dist/main.js",
     "test": "vitest run",
-    "typecheck": "tsc --noEmit -p server && tsc --noEmit -p web"
+    "typecheck": "tsc --noEmit -p server && tsc --noEmit -p web",
+    "demo": "tsx scripts/demo.ts"
   },
   "dependencies": {
     "@base-ui/react": "^1.9.0",

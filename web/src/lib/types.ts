@@ -25,6 +25,8 @@ export interface RequestSummary {
   bodySize: number;
   contentType: string | null;
   ip: string | null;
+  /** Event name worked out by the server (e.g. "invoice.paid"), if any. */
+  hint?: string | null;
 }
 
 export interface CapturedRequest extends RequestSummary {

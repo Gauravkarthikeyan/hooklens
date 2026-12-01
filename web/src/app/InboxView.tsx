@@ -114,7 +114,7 @@ export function InboxView({
       </header>
 
       {requests === null ? (
-        <div className="grid flex-1 grid-cols-[minmax(16rem,22rem)_1fr]">
+        <div className="grid flex-1 grid-cols-[minmax(16rem,24rem)_1fr]">
           <div className="space-y-3 border-r border-line p-4">
             {Array.from({ length: 6 }, (_, i) => (
               <Skeleton key={i} className="h-9" />
@@ -125,7 +125,7 @@ export function InboxView({
       ) : requests.length === 0 ? (
         <EmptyInbox inboxId={inbox.id} />
       ) : (
-        <div className="grid min-h-0 flex-1 grid-rows-[minmax(12rem,40%)_1fr] md:grid-cols-[minmax(16rem,22rem)_1fr] md:grid-rows-1">
+        <div className="grid min-h-0 flex-1 grid-rows-[minmax(12rem,40%)_1fr] md:grid-cols-[minmax(16rem,24rem)_1fr] md:grid-rows-1">
           <div className="flex min-h-0 flex-col border-b border-line md:border-b-0 md:border-r">
             <RequestList requests={requests} selectedId={requestId} onSelect={select} isFresh={isFresh} />
           </div>
