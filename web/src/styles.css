@@ -85,3 +85,13 @@ body {
     transition-duration: 0.01ms !important;
   }
 }
+
+/* A newly arrived request glows once in the accent colour. */
+@keyframes arrive {
+  from {
+    background-color: color-mix(in srgb, var(--color-accent) 18%, transparent);
+  }
+  to {
+    background-color: transparent;
+  }
+}

@@ -123,3 +123,9 @@ export const METHOD_COLOR: Record<string, string> = {
   PATCH: "text-patch",
   DELETE: "text-delete",
 };
+
+export function textToBase64(text: string): string {
+  let bin = "";
+  for (const b of new TextEncoder().encode(text)) bin += String.fromCharCode(b);
+  return btoa(bin);
+}
