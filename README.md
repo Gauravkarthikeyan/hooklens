@@ -1,0 +1,161 @@
+# hooklens
+
+**Catch, inspect and replay webhooks.** Give Stripe, GitHub or Slack a hooklens
+URL, watch every request land live, then replay it against your localhost as
+many times as you need.
+
+<picture>
+  <source media="(prefers-color-scheme: light)" srcset="docs/inbox-light.png">
+  <img alt="hooklens showing a Stripe inbox: a live list of webhook requests labelled by event (charge.refunded, invoice.payment_failed, invoice.paid…) and the selected invoice.payment_failed event's JSON body, syntax-highlighted" src="docs/inbox-dark.png">
+</picture>
+
+Every time I wired up a webhook I ended up with the same loop: trigger an event
+in some dashboard, `console.log` the body, fix a bug, trigger the event again.
+hooklens breaks that loop. It records the request once, shows you exactly what
+was sent, and lets you fire that same request at your dev server again and
+again while you fix the handler.
+
+It's one small Node process with a SQLite file. No account, no third-party
+service holding your payloads.
+
+## What it does
+
+- **Inboxes with their own URL.** Anything sent to `/h/<inbox>/any/path` is
+  recorded: method, path, query, every header, and the exact body bytes.
+- **Live.** New requests appear the moment they arrive (Server-Sent Events), no
+  refresh. Each one is labelled with its event (`invoice.paid`,
+  `pull_request · opened`, `push`…) so a list of identical `POST /webhooks` rows
+  is still readable.
+- **A body viewer that knows what it's looking at.** JSON is pretty-printed and
+  highlighted (even when it arrives as `text/plain`), form posts become a table,
+  binary gets a hex dump.
+- **Replay.** Re-send any request to `http://localhost:3000` (or anywhere) with
+  the same method, headers and body, and see what your server answered.
+- **Copy as curl.** One click, including binary bodies.
+- **Control the response.** Make an inbox answer `500`, `204`, a custom body, or
+  wait 8 seconds before answering, to see how a sender retries.
+- **Small things:** filter by event or path, <kbd>j</kbd>/<kbd>k</kbd> to move
+  through requests, inline rename, a one-click test request on empty inboxes,
+  dark and light themes, works on a phone.
+
+| Replay to localhost | Form bodies |
+|---|---|
+| ![The replay tab: target http://localhost:3000, the dev server's 200 OK answer in 17 ms and its JSON body](docs/replay.png) | ![A Slack slash command shown as a table of form fields](docs/form.png) |
+
+| Headers | What the inbox answers |
+|---|---|
+| ![All 14 headers of a GitHub pull_request delivery, including x-github-event and x-hub-signature-256](docs/headers.png) | ![The response settings dialog with presets for 200, 204, a 500 error and a slow 8 second answer](docs/settings.png) |
+
+<img alt="hooklens on a phone: the inbox header, the live request list and a request's details stacked vertically" src="docs/phone.png" width="300">
+
+## Quick start
+
+You need Node 22.13 or newer (it uses Node's built-in SQLite, so there is
+nothing native to compile).
+
+```sh
+git clone https://github.com/Gauravkarthikeyan/hooklens
+cd hooklens
+npm ci
+npm run build
+npm start                 # http://localhost:8787
+```
+
+Want something to click around in first? With the server running:
+
+```sh
+npm run demo              # 3 inboxes of fake Stripe, GitHub and Slack webhooks
+```
+
+### Docker
+
+```sh
+docker build -t hooklens .
+docker run -p 8787:8787 -v hooklens-data:/data hooklens
+```
+
+The database lives in `/data`, so the volume keeps your requests across restarts.
+
+### Getting webhooks from the internet
+
+Stripe and GitHub can't reach your laptop's `localhost:8787`. Either run
+hooklens on a server, or put a tunnel in front of it (for example
+`cloudflared tunnel --url http://localhost:8787`) and give the sender the
+tunnel's URL plus `/h/<inbox>`. If it's reachable from the internet, set
+`HOOKLENS_TOKEN` so only you can open the UI.
+
+## Configuration
+
+| Variable | Default | What it does |
+|---|---|---|
+| `PORT` | `8787` | Port for the UI, the API and the capture URLs |
+| `HOOKLENS_DB` | `hooklens.db` | Path of the SQLite file |
+| `HOOKLENS_TOKEN` | unset | Protects the UI and `/api/*`. Capture URLs stay open, since senders can't log in |
+| `HOOKLENS_MAX_PER_INBOX` | `500` | Older requests are deleted once an inbox holds more |
+
+Bodies over 1 MB are rejected with `413`.
+
+## API
+
+Everything the UI does goes through a small JSON API, so you can script it.
+With `HOOKLENS_TOKEN` set, send `Authorization: Bearer <token>`.
+
+| Method | Path | |
+|---|---|---|
+| `ANY` | `/h/:inbox/*` | Capture. Answers with the inbox's configured response |
+| `GET` `POST` | `/api/inboxes` | List inboxes / create one (`{"name": "..."}`) |
+| `GET` `PATCH` `DELETE` | `/api/inboxes/:id` | Read, rename, delete |
+| `PUT` | `/api/inboxes/:id/response` | `{"status", "contentType", "body", "delayMs"}` |
+| `GET` `DELETE` | `/api/inboxes/:id/requests` | List (newest first, `?limit=&before=`) / clear |
+| `GET` | `/api/inboxes/:id/stream` | Server-Sent Events: one `request` event per capture |
+| `GET` `DELETE` | `/api/requests/:id` | Full request (body as base64) / delete |
+| `POST` | `/api/requests/:id/replay` | `{"target": "http://localhost:3000"}` |
+
+```sh
+curl -s localhost:8787/api/inboxes -d '{"name":"stripe"}'
+# {"id":"kV4z_Ru6XHrS","name":"stripe",...}
+curl -s -X POST localhost:8787/h/kV4z_Ru6XHrS/hooks -d '{"type":"ping"}'
+```
+
+## How it works
+
+```text
+ sender ──POST /h/<inbox>/path──▶ capture ──▶ SQLite (requests table)
+                                     │
+                                     └──▶ event hub ──SSE──▶ every open browser tab
+ browser ──/api/requests/:id/replay──▶ fetch(target + path) ──▶ your dev server
+```
+
+- **Server:** [Hono](https://hono.dev) on Node, `node:sqlite` for storage. One
+  process serves the capture URLs, the API and the built frontend.
+- **Bodies are stored as bytes** (a SQLite BLOB), not as text, so signatures can
+  be checked against exactly what was sent and binary payloads survive.
+- **Replay drops hop-by-hop headers** (`host`, `content-length`, `connection`…)
+  and keeps everything else, including signature headers, so your handler can
+  verify the original signature against the original raw body. One catch:
+  Stripe-style signatures carry a timestamp, so a replay older than the
+  sender's tolerance (5 minutes for Stripe's libraries) fails verification
+  unless you widen the tolerance in development.
+- **Frontend:** React 19, Vite, Tailwind CSS v4 and Base UI for the dialogs,
+  tabs and toasts.
+
+## Development
+
+```sh
+npm run dev        # API on :8787 with reload, UI on Vite's dev server (proxied)
+npm test           # 29 tests: capture, API, auth, replay, retention, formatters
+npm run typecheck
+```
+
+## Limitations
+
+- One process, one SQLite file. Fine for a team's webhooks; it's not built to
+  ingest thousands of requests per second.
+- The live stream doesn't replay what you missed while disconnected; the list
+  reloads when you reopen an inbox.
+- Capture URLs are unauthenticated by design. Anyone with the URL can post to
+  it, and anyone with `HOOKLENS_TOKEN` can read everything.
+
+## License
+
+MIT
