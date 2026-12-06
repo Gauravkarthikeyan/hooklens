@@ -38,15 +38,28 @@ export function eventHint(r: Pick<CapturedRequest, "headers" | "bodyBase64" | "b
   const headers = new Map(r.headers.map(([k, v]) => [k.toLowerCase(), v]));
   const fromHeader = EVENT_HEADERS.map((h) => headers.get(h)).find(Boolean);
   let fromBody: string | undefined;
+  const label = (...candidates: unknown[]) =>
+    candidates.find((v): v is string => typeof v === "string" && v.length > 0 && v.length <= 80);
   if (r.bodySize > 0 && r.bodySize <= 256 * 1024) {
-    try {
-      const body = JSON.parse(Buffer.from(r.bodyBase64, "base64").toString("utf8")) as Record<string, unknown>;
-      const pick = [body.type, body.event, (body.event as { type?: unknown } | undefined)?.type, body.action].find(
-        (v) => typeof v === "string" && v.length > 0 && v.length <= 80,
-      );
-      fromBody = pick as string | undefined;
-    } catch {
-      /* not JSON */
+    const text = Buffer.from(r.bodyBase64, "base64").toString("utf8");
+    if (headers.get("content-type")?.includes("application/x-www-form-urlencoded")) {
+      // Slack slash commands send `command`; Slack interactivity wraps JSON in
+      // a `payload` field; other form senders tend to use `type` or `event`.
+      const form = new URLSearchParams(text);
+      let payloadType: unknown;
+      try {
+        payloadType = (JSON.parse(form.get("payload") ?? "null") as { type?: unknown } | null)?.type;
+      } catch {
+        /* not JSON */
+      }
+      fromBody = label(form.get("command"), payloadType, form.get("type"), form.get("event"));
+    } else {
+      try {
+        const body = JSON.parse(text) as Record<string, unknown>;
+        fromBody = label(body.type, body.event, (body.event as { type?: unknown } | undefined)?.type, body.action);
+      } catch {
+        /* not JSON */
+      }
     }
   }
   if (fromHeader && fromBody && fromBody !== fromHeader) return `${fromHeader} · ${fromBody}`;

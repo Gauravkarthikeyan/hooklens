@@ -187,6 +187,19 @@ describe("eventHint", () => {
     expect(hint([["x-github-event", "pull_request"]], { action: "opened" })).toBe("pull_request · opened");
   });
 
+  it("reads form-encoded senders too: Slack commands, Slack interactivity, generic type fields", () => {
+    const form = (body: Record<string, string>) =>
+      eventHint({
+        headers: [["content-type", "application/x-www-form-urlencoded"]],
+        bodyBase64: Buffer.from(new URLSearchParams(body).toString()).toString("base64"),
+        bodySize: 1,
+      });
+    expect(form({ command: "/deploy", text: "api production" })).toBe("/deploy");
+    expect(form({ payload: JSON.stringify({ type: "block_actions", actions: [] }) })).toBe("block_actions");
+    expect(form({ type: "subscription.renewed", id: "9" })).toBe("subscription.renewed");
+    expect(form({ name: "no event here" })).toBeNull();
+  });
+
   it("returns null when there is nothing to go on", () => {
     expect(hint([], { amount: 1 })).toBeNull();
     expect(eventHint({ headers: [], bodyBase64: Buffer.from("not json").toString("base64"), bodySize: 8 })).toBeNull();
