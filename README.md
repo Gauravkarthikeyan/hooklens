@@ -143,7 +143,7 @@ curl -s -X POST localhost:8787/h/kV4z_Ru6XHrS/hooks -d '{"type":"ping"}'
 
 ```sh
 npm run dev        # API on :8787 with reload, UI on Vite's dev server (proxied)
-npm test           # 29 tests: capture, API, auth, replay, retention, formatters
+npm test           # 30 tests: capture, API, auth, replay, retention, formatters
 npm run typecheck
 ```
 
