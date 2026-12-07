@@ -75,6 +75,8 @@ docker run -p 8787:8787 -v hooklens-data:/data hooklens
 ```
 
 The database lives in `/data`, so the volume keeps your requests across restarts.
+CI builds this image on every push and checks that the container starts and
+captures a webhook.
 
 ### Getting webhooks from the internet
 
