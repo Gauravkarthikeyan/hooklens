@@ -24,6 +24,9 @@ export function ReplayPanel({ request }: { request: CapturedRequest }) {
   const [busy, setBusy] = useState(false);
   const [result, setResult] = useState<ReplayResult | null>(null);
   const [error, setError] = useState<string | null>(null);
+  // Only offered when the inbox knows the secret (it reports a signature verdict).
+  const canResign = Boolean(request.signature);
+  const [resign, setResign] = useState(canResign);
 
   const send = async (e: FormEvent) => {
     e.preventDefault();
@@ -35,7 +38,7 @@ export function ReplayPanel({ request }: { request: CapturedRequest }) {
       /* not remembered, fine */
     }
     try {
-      setResult(await api.replay(request.id, target));
+      setResult(await api.replay(request.id, target, canResign && resign));
     } catch (err) {
       setError(err instanceof Error ? err.message : String(err));
       setResult(null);
@@ -69,6 +72,17 @@ export function ReplayPanel({ request }: { request: CapturedRequest }) {
           Same method, headers and body. The path <span className="font-mono text-muted-foreground">{request.path}</span>
           {request.query && <span className="font-mono text-muted-foreground">?{request.query}</span>} is appended to the target.
         </p>
+        {canResign && (
+          <label className="mt-3 flex cursor-pointer items-start gap-2.5 text-sm">
+            <input type="checkbox" checked={resign} onChange={(e) => setResign(e.target.checked)} className="mt-0.5 size-4 accent-primary" />
+            <span className="text-pretty">
+              Re-sign with a fresh timestamp
+              <span className="block text-xs text-faint">
+                Uses this inbox's signing secret, so your handler's replay window (usually 5 minutes) doesn't reject an old capture.
+              </span>
+            </span>
+          </label>
+        )}
         {error && (
           <p role="alert" className="mt-3 text-sm text-destructive">
             {error}

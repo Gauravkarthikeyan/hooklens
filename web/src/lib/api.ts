@@ -53,7 +53,8 @@ export const api = {
   clear: (inboxId: string) => call<{ deleted: number }>(`/inboxes/${inboxId}/requests`, { method: "DELETE" }),
   request: (id: string) => call<CapturedRequest>(`/requests/${id}`),
   deleteRequest: (id: string) => call<void>(`/requests/${id}`, { method: "DELETE" }),
-  replay: (id: string, target: string) => call<ReplayResult>(`/requests/${id}/replay`, { method: "POST", ...json({ target }) }),
+  replay: (id: string, target: string, resign = false) =>
+    call<ReplayResult>(`/requests/${id}/replay`, { method: "POST", ...json({ target, resign }) }),
   /** The whole inbox as a JSON file; fetched (not linked) so the token header goes along. */
   exportInbox: async (inboxId: string) => {
     const token = getToken();
