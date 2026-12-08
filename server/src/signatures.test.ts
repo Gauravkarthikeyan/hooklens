@@ -1,6 +1,6 @@
 import { createHmac } from "node:crypto";
 import { describe, expect, it } from "vitest";
-import { verifySignature, type Signable } from "./signatures.js";
+import { resign, verifySignature, type Signable } from "./signatures.js";
 
 const req = (headers: [string, string][], body: string, receivedAt = Date.now()): Signable => ({
   headers,
@@ -75,5 +75,23 @@ describe("Stripe", () => {
     const h = `t=${t},v1=${good}`;
     expect(verifySignature("stripe", secret, req([["stripe-signature", h]], body + " ", at)).valid).toBe(false);
     expect(verifySignature("stripe", secret, req([["stripe-signature", h]], body, at + 301_000)).valid).toBe(false);
+  });
+});
+
+describe("resign", () => {
+  it.each(["stripe", "github", "slack"] as const)("produces %s headers that verify at the new time, replacing the old ones", (provider) => {
+    const body = '{"hello":"again"}';
+    const old: [string, string][] = [
+      ["content-type", "application/json"],
+      ["Stripe-Signature", "t=1,v1=00"],
+      ["X-Hub-Signature-256", "sha256=00"],
+      ["X-Slack-Signature", "v0=00"],
+      ["X-Slack-Request-Timestamp", "1"],
+    ];
+    const now = 1_900_000_000;
+    const headers = resign(provider, "s3cret", old, Buffer.from(body), now);
+    expect(verifySignature(provider, "s3cret", req(headers, body, now * 1000)).valid).toBe(true);
+    expect(headers.filter(([k]) => k.toLowerCase().includes("signature") && k.toLowerCase().includes(provider === "github" ? "hub" : provider))).toHaveLength(1);
+    expect(headers).toContainEqual(["content-type", "application/json"]);
   });
 });

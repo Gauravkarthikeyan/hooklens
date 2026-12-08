@@ -93,3 +93,28 @@ export function verifySignature(provider: Provider, secret: string, r: Signable)
     }
   }
 }
+
+const SIGNATURE_HEADERS: Record<Provider, string[]> = {
+  stripe: ["stripe-signature"],
+  github: ["x-hub-signature-256"],
+  slack: ["x-slack-signature", "x-slack-request-timestamp"],
+};
+
+/**
+ * `headers` with the provider's signature replaced by a fresh one over `body`,
+ * timestamped `nowSeconds`. Used by replay, so a request captured an hour ago
+ * still passes a handler's 5-minute replay window.
+ */
+export function resign(provider: Provider, secret: string, headers: [string, string][], body: Buffer, nowSeconds: number): [string, string][] {
+  const drop = new Set(SIGNATURE_HEADERS[provider]);
+  const kept = headers.filter(([k]) => !drop.has(k.toLowerCase()));
+  const t = String(nowSeconds);
+  switch (provider) {
+    case "stripe":
+      return [...kept, ["stripe-signature", `t=${t},v1=${hmacHex(secret, `${t}.`, body)}`]];
+    case "github":
+      return [...kept, ["x-hub-signature-256", `sha256=${hmacHex(secret, body)}`]];
+    case "slack":
+      return [...kept, ["x-slack-request-timestamp", t], ["x-slack-signature", `v0=${hmacHex(secret, `v0:${t}:`, body)}`]];
+  }
+}

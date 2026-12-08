@@ -1,6 +1,7 @@
 import { createHmac } from "node:crypto";
 import { afterEach, describe, expect, it } from "vitest";
 import { createApp, eventHint, parseResponse, replayUrl } from "./app.js";
+import { verifySignature } from "./signatures.js";
 import { Store } from "./store.js";
 
 let stores: Store[] = [];
@@ -271,5 +272,33 @@ describe("search", () => {
     expect(await find("100%")).toEqual(["/b"]);
     expect(await find("/c")).toEqual(["/c"]);
     expect(await find("nothing like it")).toEqual([]);
+  });
+});
+
+describe("replay with resign", () => {
+  it("swaps a stale Stripe signature for a fresh one the handler accepts", async () => {
+    let seen: Request | undefined;
+    const fetchImpl = (async (input: URL | RequestInfo, init?: RequestInit) => {
+      seen = new Request(input, init);
+      return new Response("ok");
+    }) as typeof fetch;
+    const { app, store, inbox } = setup({ fetchImpl });
+    const body = '{"type":"invoice.paid"}';
+    const { id } = (await (
+      await app.request(`/h/${inbox.id}`, { method: "POST", headers: { "stripe-signature": "t=1,v1=stale" }, body })
+    ).json()) as { id: string };
+    const replay = (resign: boolean) =>
+      app.request(`/api/requests/${id}/replay`, { method: "POST", body: JSON.stringify({ target: "http://localhost:3000", resign }) });
+
+    expect((await replay(true)).status).toBe(400); // no secret yet
+    store.setVerifier(inbox.id, { provider: "stripe", secret: "whsec_x" });
+    expect((await replay(true)).status).toBe(200);
+    const header = seen!.headers.get("stripe-signature")!;
+    expect(header).not.toContain("stale");
+    const check = verifySignature("stripe", "whsec_x", { headers: [["stripe-signature", header]], bodyBase64: Buffer.from(body).toString("base64"), receivedAt: Date.now() });
+    expect(check.valid).toBe(true);
+
+    await replay(false);
+    expect(seen!.headers.get("stripe-signature")).toBe("t=1,v1=stale");
   });
 });

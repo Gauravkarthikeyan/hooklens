@@ -1,7 +1,7 @@
 import { EventEmitter } from "node:events";
 import { Hono, type Context } from "hono";
 import { streamSSE } from "hono/streaming";
-import { PROVIDERS, verifySignature, type Provider } from "./signatures.js";
+import { PROVIDERS, resign, verifySignature, type Provider } from "./signatures.js";
 import type { CapturedRequest, ResponseSettings, Store, Verifier } from "./store.js";
 
 export interface AppOptions {
@@ -213,14 +213,20 @@ export function createApp(opts: AppOptions) {
   api.post("/requests/:id/replay", async (c) => {
     const r = store.getRequest(c.req.param("id"));
     if (!r) return c.json({ error: "not found" }, 404);
-    const { target } = await c.req.json<{ target?: string }>().catch(() => ({ target: undefined }));
+    const { target, resign: fresh } = await c.req.json<{ target?: string; resign?: boolean }>().catch(() => ({ target: undefined, resign: false }));
+    const verifier = fresh ? store.getVerifier(r.inboxId) : null;
+    if (fresh && !verifier) return c.json({ error: "resign needs a signing secret on this inbox" }, 400);
     let url: URL;
     try {
       url = replayUrl(target ?? "", r);
     } catch {
       return c.json({ error: "target must be an http(s) URL, e.g. http://localhost:3000" }, 400);
     }
-    const headers = new Headers(r.headers.filter(([k]) => !HOP_BY_HOP.has(k.toLowerCase())));
+    // Optionally swap in a fresh signature, so timestamped schemes pass again.
+    const sent = verifier
+      ? resign(verifier.provider, verifier.secret, r.headers, Buffer.from(r.bodyBase64, "base64"), Math.floor(Date.now() / 1000))
+      : r.headers;
+    const headers = new Headers(sent.filter(([k]) => !HOP_BY_HOP.has(k.toLowerCase())));
     const hasBody = !["GET", "HEAD"].includes(r.method) && r.bodySize > 0;
     const started = performance.now();
     try {
