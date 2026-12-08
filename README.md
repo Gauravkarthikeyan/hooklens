@@ -37,7 +37,10 @@ service holding your payloads.
   wrong secret, missing header, a `v0`-only Stripe header, or a timestamp too
   far from arrival. It answers the question I always end up asking at 1 a.m.:
   is my handler wrong, or was this request never signed with that secret?
-- **Copy as curl.** One click, including binary bodies.
+- **Search inside payloads.** Type a customer id or an order number and the
+  list narrows to requests whose body, headers or path contain it.
+- **Copy as curl** (one click, including binary bodies) or **download a whole
+  inbox as JSON** to attach to a bug report.
 - **Control the response.** Make an inbox answer `500`, `204`, a custom body, or
   wait 8 seconds before answering, to see how a sender retries.
 - **Made for the keyboard.** <kbd>⌘</kbd><kbd>K</kbd> jumps to any inbox,
@@ -125,7 +128,8 @@ With `HOOKLENS_TOKEN` set, send `Authorization: Bearer <token>`.
 | `GET` `PATCH` `DELETE` | `/api/inboxes/:id` | Read, rename, delete |
 | `PUT` | `/api/inboxes/:id/response` | `{"status", "contentType", "body", "delayMs"}` |
 | `PUT` | `/api/inboxes/:id/verify` | `{"provider": "stripe" \| "github" \| "slack", "secret"}`, or `{"provider": null}` to turn off |
-| `GET` `DELETE` | `/api/inboxes/:id/requests` | List (newest first, `?limit=&before=`) / clear |
+| `GET` `DELETE` | `/api/inboxes/:id/requests` | List (newest first, `?limit=&before=&q=`) / clear. `q` searches path, query, method, headers and body |
+| `GET` | `/api/inboxes/:id/export` | Every request with its body, oldest first, as a JSON download |
 | `GET` | `/api/inboxes/:id/stream` | Server-Sent Events: one `request` event per capture |
 | `GET` `DELETE` | `/api/requests/:id` | Full request (body as base64) / delete |
 | `POST` | `/api/requests/:id/replay` | `{"target": "http://localhost:3000"}` |
@@ -177,7 +181,7 @@ curl -s -X POST localhost:8787/h/kV4z_Ru6XHrS/hooks -d '{"type":"ping"}'
 
 ```sh
 npm run dev        # API on :8787 with reload, UI on Vite's dev server (proxied)
-npm test           # 44 tests: capture, API, auth, replay, retention, signatures, formatters
+npm test           # 46 tests: capture, API, auth, replay, retention, signatures, formatters
 npm run typecheck
 ```
 
