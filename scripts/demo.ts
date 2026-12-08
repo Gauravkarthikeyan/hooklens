@@ -2,6 +2,8 @@
 // screenshots and for trying the UI: `npm run demo -- http://localhost:8787`.
 // Every id below is made up; nothing here talks to Stripe, GitHub or Slack.
 
+import { createHmac } from "node:crypto";
+
 const base = (process.argv[2] ?? "http://localhost:8787").replace(/\/$/, "");
 const token = process.env.HOOKLENS_TOKEN;
 const auth: Record<string, string> = token ? { authorization: `Bearer ${token}` } : {};
@@ -20,10 +22,14 @@ async function send(id: string, path: string, headers: Record<string, string>, b
   await new Promise((r) => setTimeout(r, 120));
 }
 
-const stripeHeaders = (t: number) => ({
+// Stripe events are really signed (with a made-up secret), and the inbox is set
+// up to check them, so signature verification has something to show. The last
+// one is signed with a different secret on purpose.
+const DEMO_STRIPE_SECRET = "whsec_hooklens_demo_only_7d1e";
+const stripeHeaders = (t: number, body: string, secret = DEMO_STRIPE_SECRET) => ({
   "content-type": "application/json; charset=utf-8",
   "user-agent": "Stripe/1.0 (+https://stripe.com/docs/webhooks)",
-  "stripe-signature": `t=${t},v1=5257a869e7ecebeda32affa62cdca3fa51cad7e77a0e56ff536d0ce8e108d8bd`,
+  "stripe-signature": `t=${t},v1=${createHmac("sha256", secret).update(`${t}.${body}`).digest("hex")}`,
 });
 
 const now = Math.floor(Date.now() / 1000);
@@ -92,13 +98,15 @@ const events: [string, Record<string, unknown>][] = [
   ["invoice.payment_failed", { id: "in_DemoC3d4", amount_due: 1900, currency: "usd", attempt_count: 2, next_payment_attempt: now + 86_400 }],
 ];
 for (const [i, [type, object]] of events.entries()) {
-  await send(
-    stripe,
-    "/webhooks/stripe",
-    stripeHeaders(now + i),
-    JSON.stringify({ id: `evt_demo_${i + 1}`, object: "event", api_version: "2024-06-20", created: now + i, type, livemode: false, data: { object } }, null, 0),
-  );
+  const body = JSON.stringify({ id: `evt_demo_${i + 1}`, object: "event", api_version: "2024-06-20", created: now + i, type, livemode: false, data: { object } });
+  await send(stripe, "/webhooks/stripe", stripeHeaders(now + i, body), body);
 }
-await send(stripe, "/webhooks/stripe?retry=1", stripeHeaders(now + 9), JSON.stringify({ id: "evt_demo_6", object: "event", type: "charge.refunded", livemode: false, data: { object: { id: "ch_Demo77", amount_refunded: 1900, currency: "usd" } } }));
+const refund = JSON.stringify({ id: "evt_demo_6", object: "event", type: "charge.refunded", livemode: false, data: { object: { id: "ch_Demo77", amount_refunded: 1900, currency: "usd" } } });
+await send(stripe, "/webhooks/stripe?retry=1", stripeHeaders(now + 9, refund, "whsec_some_other_endpoint"), refund);
+await fetch(`${base}/api/inboxes/${stripe}/verify`, {
+  method: "PUT",
+  headers: { "content-type": "application/json", ...auth },
+  body: JSON.stringify({ provider: "stripe", secret: DEMO_STRIPE_SECRET }),
+});
 
 console.log(`Seeded 3 inboxes at ${base}. Open it in a browser.`);
