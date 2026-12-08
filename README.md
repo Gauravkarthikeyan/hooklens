@@ -26,17 +26,22 @@ service holding your payloads.
   refresh. Each one is labelled with its event (`invoice.paid`,
   `pull_request · opened`, `push`…) so a list of identical `POST /webhooks` rows
   is still readable.
-- **A body viewer that knows what it's looking at.** JSON is pretty-printed and
-  highlighted (even when it arrives as `text/plain`), form posts become a table,
-  binary gets a hex dump.
+- **A body viewer that knows what it's looking at.** JSON opens as a
+  collapsible tree (deep objects start folded, with a key count), or
+  pretty-printed and highlighted, even when it arrives as `text/plain`. Form
+  posts become a table, binary gets a hex dump.
 - **Replay.** Re-send any request to `http://localhost:3000` (or anywhere) with
   the same method, headers and body, and see what your server answered.
 - **Copy as curl.** One click, including binary bodies.
 - **Control the response.** Make an inbox answer `500`, `204`, a custom body, or
   wait 8 seconds before answering, to see how a sender retries.
-- **Small things:** filter by event or path, <kbd>j</kbd>/<kbd>k</kbd> to move
-  through requests, inline rename, a one-click test request on empty inboxes,
-  dark and light themes, works on a phone.
+- **Made for the keyboard.** <kbd>⌘</kbd><kbd>K</kbd> jumps to any inbox,
+  <kbd>j</kbd>/<kbd>k</kbd> move through requests, <kbd>/</kbd> filters,
+  <kbd>?</kbd> lists the rest.
+- **Small things:** requests grouped by day, a requests-per-minute strip for
+  the last half hour, a resizable list/detail split, inline rename, a
+  one-click test request on empty inboxes, light/dark/system themes, works on
+  a phone.
 
 | Replay to localhost | Form bodies |
 |---|---|
@@ -44,7 +49,11 @@ service holding your payloads.
 
 | Headers | What the inbox answers |
 |---|---|
-| ![All 14 headers of a GitHub pull_request delivery, including x-github-event and x-hub-signature-256](docs/headers.png) | ![The response settings dialog with presets for 200, 204, a 500 error and a slow 8 second answer](docs/settings.png) |
+| ![All 14 headers of a GitHub pull_request delivery, including x-github-event and x-hub-signature-256](docs/headers.png) | ![The response settings dialog with the slow 8 second preset selected](docs/settings.png) |
+
+| Jump anywhere with ⌘K | First run |
+|---|---|
+| ![The command palette listing the three inboxes with their request counts, plus actions and theme switches](docs/palette.png) | ![The welcome screen: a short pitch, three steps, and a still of a live inbox](docs/welcome.png) |
 
 <img alt="hooklens on a phone: the inbox header, the live request list and a request's details stacked vertically" src="docs/phone.png" width="300">
 
@@ -138,14 +147,19 @@ curl -s -X POST localhost:8787/h/kV4z_Ru6XHrS/hooks -d '{"type":"ping"}'
   Stripe-style signatures carry a timestamp, so a replay older than the
   sender's tolerance (5 minutes for Stripe's libraries) fails verification
   unless you widen the tolerance in development.
-- **Frontend:** React 19, Vite, Tailwind CSS v4 and Base UI for the dialogs,
-  tabs and toasts.
+- **Frontend:** React 19, Vite, Tailwind CSS v4 and
+  [shadcn/ui](https://ui.shadcn.com) (Radix underneath) for dialogs, tabs,
+  the command palette, resizable panes and toasts. The components are
+  re-themed rather than used stock: a blue-black "scope" dark theme with one
+  signal-amber accent, warm paper for light, Bricolage Grotesque for headings
+  and IBM Plex for everything you read. The theme is applied before first
+  paint, so there's no white flash in dark mode.
 
 ## Development
 
 ```sh
 npm run dev        # API on :8787 with reload, UI on Vite's dev server (proxied)
-npm test           # 30 tests: capture, API, auth, replay, retention, formatters
+npm test           # 32 tests: capture, API, auth, replay, retention, formatters
 npm run typecheck
 ```
 
