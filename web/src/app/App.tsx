@@ -1,13 +1,16 @@
-import { Toast } from "@base-ui/react/toast";
 import { Menu } from "lucide-react";
 import { useCallback, useEffect, useState } from "react";
-import { AuthError, api } from "../lib/api";
-import { navigate, useRoute } from "../lib/router";
-import type { Inbox } from "../lib/types";
-import { IconButton } from "../ui/Button";
-import { Toasts, notify, toastManager } from "../ui/toast";
+import { toast } from "sonner";
+import { Logo, ThemeMenu } from "@/components/bits";
+import { Button } from "@/components/ui/button";
+import { Toaster } from "@/components/ui/sonner";
+import { TooltipProvider } from "@/components/ui/tooltip";
+import { AuthError, api } from "@/lib/api";
+import { navigate, useRoute } from "@/lib/router";
+import type { Inbox } from "@/lib/types";
+import { CommandPalette, ShortcutsDialog, useGlobalKeys } from "./CommandPalette";
 import { InboxView } from "./InboxView";
-import { Logo, Sidebar } from "./Sidebar";
+import { Sidebar } from "./Sidebar";
 import { TokenGate } from "./TokenGate";
 import { Welcome } from "./Welcome";
 
@@ -17,6 +20,12 @@ export function App() {
   const [auth, setAuth] = useState<"ok" | "needed" | "wrong">("ok");
   const [creating, setCreating] = useState(false);
   const [menuOpen, setMenuOpen] = useState(false);
+  const [palette, setPalette] = useState(false);
+  const [help, setHelp] = useState(false);
+  useGlobalKeys(
+    useCallback(() => setPalette((o) => !o), []),
+    useCallback(() => setHelp(true), []),
+  );
 
   const load = useCallback(async () => {
     try {
@@ -24,7 +33,7 @@ export function App() {
       setAuth("ok");
     } catch (err) {
       if (err instanceof AuthError) setAuth((a) => (a === "ok" ? "needed" : "wrong"));
-      else notify("Couldn't load inboxes", err instanceof Error ? err.message : String(err), "error");
+      else toast.error("Couldn't load inboxes", { description: err instanceof Error ? err.message : String(err) });
     }
   }, []);
 
@@ -51,25 +60,34 @@ export function App() {
   const replace = (i: Inbox) => setInboxes((list) => list?.map((x) => (x.id === i.id ? i : x)) ?? null);
   const active = inboxes?.find((i) => i.id === route.inboxId);
 
-  if (auth !== "ok") return <TokenGate wrong={auth === "wrong"} onDone={() => void load()} />;
+  if (auth !== "ok") {
+    return (
+      <TooltipProvider>
+        <TokenGate wrong={auth === "wrong"} onDone={() => void load()} />
+      </TooltipProvider>
+    );
+  }
 
-  const sidebar = <Sidebar inboxes={inboxes} activeId={route.inboxId} onCreate={create} creating={creating} />;
+  const sidebar = <Sidebar inboxes={inboxes} activeId={route.inboxId} onCreate={create} creating={creating} onPalette={() => setPalette(true)} />;
 
   return (
-    <Toast.Provider toastManager={toastManager}>
+    <TooltipProvider delayDuration={300}>
       <div className="flex h-dvh flex-col md:flex-row">
         <div className="hidden md:block">{sidebar}</div>
 
-        <div className="flex h-12 shrink-0 items-center gap-2 border-b border-line bg-surface px-2 md:hidden">
-          <IconButton label="Open inboxes" onClick={() => setMenuOpen(true)}>
-            <Menu className="size-5" aria-hidden />
-          </IconButton>
+        <div className="flex h-12 shrink-0 items-center gap-2 border-b bg-sidebar px-2 md:hidden">
+          <Button variant="ghost" size="icon" aria-label="Open inboxes" onClick={() => setMenuOpen(true)}>
+            <Menu />
+          </Button>
           <Logo />
+          <div className="ml-auto">
+            <ThemeMenu />
+          </div>
         </div>
         {menuOpen && (
           <div className="fixed inset-0 z-40 md:hidden">
-            <button type="button" aria-label="Close inboxes" className="absolute inset-0 bg-black/50" onClick={() => setMenuOpen(false)} />
-            <div className="relative h-full w-64">{sidebar}</div>
+            <button type="button" aria-label="Close inboxes" className="absolute inset-0 bg-black/50 animate-in fade-in" onClick={() => setMenuOpen(false)} />
+            <div className="relative h-full w-64 animate-in slide-in-from-left duration-200">{sidebar}</div>
           </div>
         )}
 
@@ -87,13 +105,15 @@ export function App() {
               }}
             />
           ) : inboxes && route.inboxId ? (
-            <p className="m-auto p-8 text-sm text-muted">That inbox doesn't exist (any more).</p>
+            <p className="m-auto p-8 text-sm text-muted-foreground">That inbox doesn't exist (any more).</p>
           ) : (
             <Welcome hasInboxes={(inboxes?.length ?? 0) > 0} onCreate={create} creating={creating} />
           )}
         </main>
       </div>
-      <Toasts />
-    </Toast.Provider>
+      <CommandPalette open={palette} onOpenChange={setPalette} inboxes={inboxes} onCreate={create} onHelp={() => setHelp(true)} />
+      <ShortcutsDialog open={help} onOpenChange={setHelp} />
+      <Toaster position="bottom-right" />
+    </TooltipProvider>
   );
 }

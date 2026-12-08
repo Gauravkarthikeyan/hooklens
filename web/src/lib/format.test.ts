@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { bytes, decodeBody, fullUrl, hexDump, relativeTime, toCurl } from "./format";
+import { bytes, dayLabel, decodeBody, fullUrl, hexDump, relativeTime, toCurl } from "./format";
 import type { CapturedRequest } from "./types";
 
 const b64 = (s: string | Uint8Array) => Buffer.from(s).toString("base64");
@@ -85,5 +85,16 @@ describe("small formatters", () => {
     expect(fullUrl("http://h/h/abc", { path: "/", query: "" })).toBe("http://h/h/abc");
     expect(fullUrl("http://h/h/abc", { path: "/x", query: "a=1" })).toBe("http://h/h/abc/x?a=1");
     expect(hexDump(new Uint8Array([0x48, 0x69, 0x00]))).toBe("00000000  48 69 00" + " ".repeat(39) + "  Hi.");
+  });
+});
+
+describe("dayLabel", () => {
+  const now = new Date(2026, 11, 8, 14, 0).getTime();
+  it("names today and yesterday by calendar day, not 24h windows", () => {
+    expect(dayLabel(new Date(2026, 11, 8, 0, 5).getTime(), now)).toBe("Today");
+    expect(dayLabel(new Date(2026, 11, 7, 23, 59).getTime(), now)).toBe("Yesterday");
+  });
+  it("falls back to a date further back", () => {
+    expect(dayLabel(new Date(2026, 11, 1, 12).getTime(), now)).not.toMatch(/Today|Yesterday/);
   });
 });

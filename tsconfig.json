@@ -1,0 +1,8 @@
+{
+  "//": "Only here so tools that look at the repo root (the shadcn CLI) resolve the @/ alias. The real configs are web/tsconfig.json and server/tsconfig.json.",
+  "files": [],
+  "compilerOptions": {
+    "baseUrl": ".",
+    "paths": { "@/*": ["./web/src/*"] }
+  }
+}

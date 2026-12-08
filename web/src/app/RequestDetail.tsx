@@ -1,24 +1,19 @@
-import { Tabs } from "@base-ui/react/tabs";
 import { Trash2 } from "lucide-react";
 import { useEffect, useState } from "react";
-import { api, captureUrl } from "../lib/api";
-import { bytes, clockTime, fullUrl, relativeTime, toCurl } from "../lib/format";
-import type { CapturedRequest } from "../lib/types";
-import { ConfirmDialog } from "../ui/ConfirmDialog";
-import { CopyButton } from "../ui/CopyButton";
-import { IconButton } from "../ui/Button";
-import { MethodBadge } from "../ui/MethodBadge";
-import { Skeleton } from "../ui/Skeleton";
-import { notify } from "../ui/toast";
+import { toast } from "sonner";
+import { Confirm, CopyButton, IconAction, MethodPill } from "@/components/bits";
+import { Skeleton } from "@/components/ui/skeleton";
+import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
+import { api, captureUrl } from "@/lib/api";
+import { bytes, clockTime, fullUrl, relativeTime, toCurl } from "@/lib/format";
+import type { CapturedRequest } from "@/lib/types";
 import { BodyViewer, KeyValueTable } from "./BodyViewer";
 import { ReplayPanel } from "./ReplayPanel";
-
-const TABS = ["body", "headers", "query", "replay"] as const;
 
 export function RequestDetail({ requestId, onDeleted }: { requestId: string; onDeleted: (id: string) => void }) {
   const [req, setReq] = useState<CapturedRequest | null>(null);
   const [missing, setMissing] = useState(false);
-  const [tab, setTab] = useState<(typeof TABS)[number]>("body");
+  const [tab, setTab] = useState("body");
 
   useEffect(() => {
     let live = true;
@@ -33,7 +28,7 @@ export function RequestDetail({ requestId, onDeleted }: { requestId: string; onD
     };
   }, [requestId]);
 
-  if (missing) return <p className="m-auto p-8 text-sm text-muted">This request was deleted or trimmed by retention.</p>;
+  if (missing) return <p className="m-auto p-8 text-sm text-muted-foreground">This request was deleted or trimmed by retention.</p>;
   if (!req) {
     return (
       <div className="space-y-4 p-6" aria-label="Loading request">
@@ -55,36 +50,39 @@ export function RequestDetail({ requestId, onDeleted }: { requestId: string; onD
 
   const remove = async () => {
     await api.deleteRequest(req.id);
-    notify("Request deleted");
+    toast.success("Request deleted");
     onDeleted(req.id);
   };
 
   return (
     <div className="flex min-h-0 flex-1 flex-col">
-      <div className="border-b border-line px-5 pb-4 pt-5">
+      <div className="border-b px-5 pb-4 pt-5">
         <div className="flex flex-wrap items-start gap-x-3 gap-y-2">
-          <MethodBadge method={req.method} className="mt-0.5 w-auto text-sm" />
-          <p className="min-w-0 flex-1 break-all font-mono text-sm leading-6">{url}</p>
+          <MethodPill method={req.method} className="mt-0.5 h-6 text-xs" />
+          <div className="min-w-0 flex-1">
+            {req.hint && <p className="font-display text-base font-semibold tracking-tight">{req.hint}</p>}
+            <p className="break-all font-mono text-sm leading-6 text-muted-foreground">{url}</p>
+          </div>
           <div className="flex shrink-0 items-center gap-1 max-sm:w-full max-sm:justify-end">
             <CopyButton text={toCurl(req, url)} label="Copy as curl" showLabel />
-            <ConfirmDialog
+            <Confirm
               trigger={
-                <IconButton label="Delete request">
-                  <Trash2 className="size-4" aria-hidden />
-                </IconButton>
+                <IconAction label="Delete request" className="hover:text-destructive">
+                  <Trash2 />
+                </IconAction>
               }
               title="Delete this request?"
               description="It's removed from the inbox for good. Replays you already sent aren't affected."
-              confirmLabel="Delete"
+              action="Delete"
               onConfirm={remove}
             />
           </div>
         </div>
-        <dl className="mt-4 grid grid-cols-2 gap-x-6 gap-y-2 text-xs sm:grid-cols-4">
-          {meta.map(([k, v]) => (
-            <div key={k} className="min-w-0">
+        <dl className="mt-4 grid grid-cols-2 overflow-hidden rounded-lg border bg-card text-xs sm:grid-cols-4">
+          {meta.map(([k, v], i) => (
+            <div key={k} className={`min-w-0 px-3 py-2 ${i > 0 ? "sm:border-l" : ""} ${i % 2 ? "max-sm:border-l" : ""} ${i > 1 ? "max-sm:border-t" : ""}`}>
               <dt className="text-faint">{k}</dt>
-              <dd className="mt-0.5 truncate font-mono text-fg tabular-nums" title={v}>
+              <dd className="mt-0.5 truncate font-mono text-foreground tabular-nums" title={v}>
                 {v}
               </dd>
             </div>
@@ -92,34 +90,29 @@ export function RequestDetail({ requestId, onDeleted }: { requestId: string; onD
         </dl>
       </div>
 
-      <Tabs.Root value={tab} onValueChange={(v) => setTab(v as (typeof TABS)[number])} className="flex min-h-0 flex-1 flex-col">
-        <Tabs.List className="relative flex gap-1 border-b border-line px-3">
-          {TABS.map((t) => (
-            <Tabs.Tab
-              key={t}
-              value={t}
-              className="relative px-3 py-2.5 text-sm capitalize text-muted transition-colors duration-150 hover:text-fg data-[selected]:text-fg"
-            >
+      <Tabs value={tab} onValueChange={setTab} className="min-h-0 flex-1 gap-0">
+        <TabsList variant="line" className="h-10 w-full justify-start rounded-none border-b px-3">
+          {(["body", "headers", "query", "replay"] as const).map((t) => (
+            <TabsTrigger key={t} value={t} className="flex-none px-3 capitalize after:bg-primary">
               {t}
-              {t === "headers" && <span className="ml-1.5 text-xs text-faint tabular-nums">{req.headers.length}</span>}
-              {t === "query" && query.length > 0 && <span className="ml-1.5 text-xs text-faint tabular-nums">{query.length}</span>}
-            </Tabs.Tab>
+              {t === "headers" && <span className="text-xs text-faint tabular-nums">{req.headers.length}</span>}
+              {t === "query" && query.length > 0 && <span className="text-xs text-faint tabular-nums">{query.length}</span>}
+            </TabsTrigger>
           ))}
-          <Tabs.Indicator className="absolute bottom-[-1px] left-[var(--active-tab-left)] h-0.5 w-[var(--active-tab-width)] bg-accent transition-[left,width] duration-150" />
-        </Tabs.List>
-        <Tabs.Panel value="body" className="flex min-h-0 flex-1 flex-col">
+        </TabsList>
+        <TabsContent value="body" className="flex min-h-0 flex-col">
           <BodyViewer bodyBase64={req.bodyBase64} contentType={req.contentType} />
-        </Tabs.Panel>
-        <Tabs.Panel value="headers" className="min-h-0 flex-1 overflow-auto">
+        </TabsContent>
+        <TabsContent value="headers" className="min-h-0 overflow-auto">
           <KeyValueTable rows={req.headers} />
-        </Tabs.Panel>
-        <Tabs.Panel value="query" className="min-h-0 flex-1 overflow-auto">
+        </TabsContent>
+        <TabsContent value="query" className="min-h-0 overflow-auto">
           <KeyValueTable rows={query} empty="No query string on this request." />
-        </Tabs.Panel>
-        <Tabs.Panel value="replay" className="flex min-h-0 flex-1 flex-col">
+        </TabsContent>
+        <TabsContent value="replay" className="flex min-h-0 flex-col">
           <ReplayPanel request={req} />
-        </Tabs.Panel>
-      </Tabs.Root>
+        </TabsContent>
+      </Tabs>
     </div>
   );
 }

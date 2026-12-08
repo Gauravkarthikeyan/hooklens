@@ -1,80 +1,164 @@
 @import "tailwindcss";
+@import "tw-animate-css";
+@import "@fontsource-variable/bricolage-grotesque";
 @import "@fontsource/ibm-plex-sans/400.css";
 @import "@fontsource/ibm-plex-sans/500.css";
 @import "@fontsource/ibm-plex-sans/600.css";
 @import "@fontsource/ibm-plex-mono/400.css";
 @import "@fontsource/ibm-plex-mono/500.css";
 
-/* Tokens: dark first (it's a developer tool), light when the OS asks for it. */
-@theme {
-  --font-sans: "IBM Plex Sans", ui-sans-serif, system-ui, sans-serif;
-  --font-mono: "IBM Plex Mono", ui-monospace, SFMono-Regular, Menlo, monospace;
+@custom-variant dark (&:is(.dark *));
 
-  --color-bg: #0d0f12;
-  --color-surface: #14171c;
-  --color-raised: #1b1f26;
-  --color-line: #262b33;
-  --color-line-strong: #353b45;
-  --color-fg: #e7e9ee;
-  --color-muted: #8f98a8;
-  --color-faint: #5d6573;
-  --color-accent: #f5a524;
-  --color-accent-fg: #1a1205;
-  --color-ok: #3ecf8e;
-  --color-danger: #f87171;
+/*
+ * hooklens: an instrument for watching traffic.
+ * Dark is a blue-black "scope" with one signal-amber accent; light is warm
+ * paper with the same amber, deepened for contrast. Variable names follow
+ * shadcn/ui so its components theme themselves.
+ */
+:root {
+  --radius: 0.625rem;
 
-  --color-get: #5aa7ff;
-  --color-post: #3ecf8e;
-  --color-put: #c792ea;
-  --color-patch: #2dd4bf;
-  --color-delete: #f87171;
-  --color-other: #8f98a8;
+  --background: #f7f6f2;
+  --foreground: #17181c;
+  --card: #ffffff;
+  --card-foreground: #17181c;
+  --popover: #ffffff;
+  --popover-foreground: #17181c;
+  --primary: #c2410c;
+  --primary-foreground: #ffffff;
+  --secondary: #efede7;
+  --secondary-foreground: #17181c;
+  --muted: #efede7;
+  --muted-foreground: #5f636d;
+  --accent: #ebe8e0;
+  --accent-foreground: #17181c;
+  --destructive: #c0262d;
+  --border: #e2dfd7;
+  --input: #d9d5cb;
+  --ring: #c2410c;
+  --faint: #8d909a;
+  --signal: #c2410c;
+  --success: #15803d;
+
+  --sidebar: #fbfaf7;
+  --sidebar-foreground: #17181c;
+  --sidebar-accent: #efede7;
+  --sidebar-border: #e2dfd7;
+
+  /* HTTP methods: data colours, used for the method pills only. */
+  --m-get: #1d6fd8;
+  --m-post: #15803d;
+  --m-put: #7c3aed;
+  --m-patch: #0f766e;
+  --m-delete: #c0262d;
+  --m-other: #5f636d;
 }
 
-@media (prefers-color-scheme: light) {
-  :root {
-    --color-bg: #f6f6f3;
-    --color-surface: #ffffff;
-    --color-raised: #f0f0ec;
-    --color-line: #e2e2dc;
-    --color-line-strong: #cfcfc7;
-    --color-fg: #16181d;
-    --color-muted: #5b6270;
-    --color-faint: #8a909b;
-    --color-accent: #b45309;
-    --color-accent-fg: #ffffff;
-    --color-ok: #15803d;
-    --color-danger: #b91c1c;
-    --color-get: #1d6fd8;
-    --color-post: #15803d;
-    --color-put: #7c3aed;
-    --color-patch: #0f766e;
-    --color-delete: #b91c1c;
-    --color-other: #5b6270;
+.dark {
+  --background: #0b0d12;
+  --foreground: #e8eaf0;
+  --card: #11141b;
+  --card-foreground: #e8eaf0;
+  --popover: #141821;
+  --popover-foreground: #e8eaf0;
+  --primary: #ffb224;
+  --primary-foreground: #1a1205;
+  --secondary: #181c26;
+  --secondary-foreground: #e8eaf0;
+  --muted: #181c26;
+  --muted-foreground: #959cab;
+  --accent: #1c2130;
+  --accent-foreground: #e8eaf0;
+  --destructive: #f2555a;
+  --border: #222836;
+  --input: #2a3142;
+  --ring: #ffb224;
+  --faint: #5f6677;
+  --signal: #ffb224;
+  --success: #3ecf8e;
+
+  --sidebar: #0e1118;
+  --sidebar-foreground: #e8eaf0;
+  --sidebar-accent: #181c26;
+  --sidebar-border: #1d2230;
+
+  --m-get: #6cb4ff;
+  --m-post: #4ade94;
+  --m-put: #c4a1ff;
+  --m-patch: #3dd6c4;
+  --m-delete: #ff7a7f;
+  --m-other: #959cab;
+}
+
+@theme inline {
+  --font-sans: "IBM Plex Sans", ui-sans-serif, system-ui, sans-serif;
+  --font-display: "Bricolage Grotesque Variable", "IBM Plex Sans", ui-sans-serif, sans-serif;
+  --font-mono: "IBM Plex Mono", ui-monospace, SFMono-Regular, Menlo, monospace;
+
+  --radius-sm: calc(var(--radius) - 4px);
+  --radius-md: calc(var(--radius) - 2px);
+  --radius-lg: var(--radius);
+  --radius-xl: calc(var(--radius) + 4px);
+
+  --color-background: var(--background);
+  --color-foreground: var(--foreground);
+  --color-card: var(--card);
+  --color-card-foreground: var(--card-foreground);
+  --color-popover: var(--popover);
+  --color-popover-foreground: var(--popover-foreground);
+  --color-primary: var(--primary);
+  --color-primary-foreground: var(--primary-foreground);
+  --color-secondary: var(--secondary);
+  --color-secondary-foreground: var(--secondary-foreground);
+  --color-muted: var(--muted);
+  --color-muted-foreground: var(--muted-foreground);
+  --color-accent: var(--accent);
+  --color-accent-foreground: var(--accent-foreground);
+  --color-destructive: var(--destructive);
+  --color-border: var(--border);
+  --color-input: var(--input);
+  --color-ring: var(--ring);
+  --color-faint: var(--faint);
+  --color-signal: var(--signal);
+  --color-success: var(--success);
+  --color-sidebar: var(--sidebar);
+  --color-sidebar-foreground: var(--sidebar-foreground);
+  --color-sidebar-accent: var(--sidebar-accent);
+  --color-sidebar-border: var(--sidebar-border);
+  --color-m-get: var(--m-get);
+  --color-m-post: var(--m-post);
+  --color-m-put: var(--m-put);
+  --color-m-patch: var(--m-patch);
+  --color-m-delete: var(--m-delete);
+  --color-m-other: var(--m-other);
+}
+
+@layer base {
+  * {
+    @apply border-border outline-ring/50;
+  }
+  html,
+  body,
+  #root {
+    height: 100%;
+  }
+  body {
+    @apply bg-background text-foreground antialiased;
+    font-family: var(--font-sans);
+  }
+  ::selection {
+    background: color-mix(in srgb, var(--signal) 30%, transparent);
   }
 }
 
-html,
-body,
-#root {
-  height: 100%;
-}
-
-body {
-  background: var(--color-bg);
-  color: var(--color-fg);
-  font-family: var(--font-sans);
-  font-feature-settings: "tnum" 0;
-  -webkit-font-smoothing: antialiased;
-}
-
-:focus-visible {
-  outline: 2px solid var(--color-accent);
-  outline-offset: 2px;
-}
-
-::selection {
-  background: color-mix(in srgb, var(--color-accent) 35%, transparent);
+/* A request that arrives while you watch glows once in the signal colour. */
+@keyframes arrive {
+  from {
+    background-color: color-mix(in srgb, var(--signal) 16%, transparent);
+  }
+  to {
+    background-color: transparent;
+  }
 }
 
 @media (prefers-reduced-motion: reduce) {
@@ -83,15 +167,5 @@ body {
   *::after {
     animation-duration: 0.01ms !important;
     transition-duration: 0.01ms !important;
-  }
-}
-
-/* A newly arrived request glows once in the accent colour. */
-@keyframes arrive {
-  from {
-    background-color: color-mix(in srgb, var(--color-accent) 18%, transparent);
-  }
-  to {
-    background-color: transparent;
   }
 }

@@ -1,9 +1,14 @@
-import { Dialog } from "@base-ui/react/dialog";
 import { useState, type FormEvent, type ReactElement } from "react";
-import { api } from "../lib/api";
-import type { Inbox, ResponseSettings } from "../lib/types";
-import { Button } from "../ui/Button";
-import { notify } from "../ui/toast";
+import { toast } from "sonner";
+import { Button } from "@/components/ui/button";
+import { Dialog, DialogClose, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle, DialogTrigger } from "@/components/ui/dialog";
+import { Input } from "@/components/ui/input";
+import { Label } from "@/components/ui/label";
+import { Slider } from "@/components/ui/slider";
+import { Textarea } from "@/components/ui/textarea";
+import { api } from "@/lib/api";
+import type { Inbox, ResponseSettings } from "@/lib/types";
+import { cn } from "@/lib/utils";
 
 const PRESETS: { label: string; value: ResponseSettings }[] = [
   { label: "200 OK", value: { status: 200, contentType: "application/json", body: "", delayMs: 0 } },
@@ -12,7 +17,8 @@ const PRESETS: { label: string; value: ResponseSettings }[] = [
   { label: "Slow (8 s)", value: { status: 200, contentType: "application/json", body: "", delayMs: 8000 } },
 ];
 
-const field = "h-9 w-full rounded-md border border-line bg-bg px-3 text-sm outline-none transition-colors focus:border-accent";
+const same = (a: ResponseSettings, b: ResponseSettings) =>
+  a.status === b.status && a.contentType === b.contentType && a.body === b.body && a.delayMs === b.delayMs;
 
 export function ResponseSettingsDialog({ inbox, trigger, onSaved }: { inbox: Inbox; trigger: ReactElement; onSaved: (i: Inbox) => void }) {
   const [open, setOpen] = useState(false);
@@ -24,7 +30,7 @@ export function ResponseSettingsDialog({ inbox, trigger, onSaved }: { inbox: Inb
     e.preventDefault();
     try {
       onSaved(await api.setResponse(inbox.id, draft));
-      notify("Response saved", `Senders now get ${draft.status}${draft.delayMs ? ` after ${draft.delayMs / 1000} s` : ""}.`);
+      toast.success("Response saved", { description: `Senders now get ${draft.status}${draft.delayMs ? ` after ${draft.delayMs / 1000} s` : ""}.` });
       setOpen(false);
     } catch (err) {
       setError(err instanceof Error ? err.message : String(err));
@@ -32,7 +38,7 @@ export function ResponseSettingsDialog({ inbox, trigger, onSaved }: { inbox: Inb
   };
 
   return (
-    <Dialog.Root
+    <Dialog
       open={open}
       onOpenChange={(o) => {
         setOpen(o);
@@ -42,58 +48,70 @@ export function ResponseSettingsDialog({ inbox, trigger, onSaved }: { inbox: Inb
         }
       }}
     >
-      <Dialog.Trigger render={trigger} />
-      <Dialog.Portal>
-        <Dialog.Backdrop className="fixed inset-0 z-40 bg-black/50 transition-opacity duration-150 data-[ending-style]:opacity-0 data-[starting-style]:opacity-0" />
-        <Dialog.Popup className="fixed left-1/2 top-1/2 z-50 w-[min(94vw,32rem)] -translate-x-1/2 -translate-y-1/2 rounded-xl border border-line bg-surface shadow-xl transition-[opacity,transform] duration-150 data-[ending-style]:scale-95 data-[ending-style]:opacity-0 data-[starting-style]:scale-95 data-[starting-style]:opacity-0">
-          <form onSubmit={save}>
-            <div className="border-b border-line p-6 pb-4">
-              <Dialog.Title className="text-base font-semibold">What this inbox answers</Dialog.Title>
-              <Dialog.Description className="mt-1 text-sm text-muted text-pretty">
-                Test how your sender handles errors, empty replies and slow endpoints.
-              </Dialog.Description>
-              <div className="mt-4 flex flex-wrap gap-2">
-                {PRESETS.map((p) => (
-                  <Button key={p.label} size="sm" onClick={() => setDraft(p.value)}>
-                    {p.label}
-                  </Button>
-                ))}
-              </div>
-            </div>
-            <div className="grid grid-cols-2 gap-4 p-6">
-              <label className="text-xs font-medium text-muted">
-                Status code
-                <input type="number" min={200} max={599} className={`${field} mt-1.5 font-mono tabular-nums`} value={draft.status} onChange={(e) => set("status", Number(e.target.value))} />
-              </label>
-              <label className="text-xs font-medium text-muted">
-                Content type
-                <input className={`${field} mt-1.5 font-mono`} value={draft.contentType} onChange={(e) => set("contentType", e.target.value)} spellCheck={false} />
-              </label>
-              <label className="col-span-2 text-xs font-medium text-muted">
-                Body <span className="font-normal text-faint">(empty = a small JSON acknowledgement)</span>
-                <textarea rows={4} className={`${field} mt-1.5 h-auto py-2 font-mono`} value={draft.body} onChange={(e) => set("body", e.target.value)} spellCheck={false} />
-              </label>
-              <label className="col-span-2 text-xs font-medium text-muted">
-                <span className="flex justify-between">
-                  Delay before answering <span className="font-mono tabular-nums text-fg">{(draft.delayMs / 1000).toFixed(1)} s</span>
-                </span>
-                <input type="range" min={0} max={30000} step={500} className="mt-2 w-full accent-[var(--color-accent)]" value={draft.delayMs} onChange={(e) => set("delayMs", Number(e.target.value))} />
-              </label>
-              {error && (
-                <p role="alert" className="col-span-2 text-sm text-danger">
-                  {error}
-                </p>
-              )}
-            </div>
-            <div className="flex justify-end gap-2 border-t border-line px-6 py-4">
-              <Dialog.Close render={<Button variant="ghost">Cancel</Button>} />
-              <Button variant="primary" type="submit">
-                Save response
+      <DialogTrigger asChild>{trigger}</DialogTrigger>
+      <DialogContent className="sm:max-w-lg">
+        <form onSubmit={save} className="grid gap-5">
+          <DialogHeader>
+            <DialogTitle className="font-display text-lg">What this inbox answers</DialogTitle>
+            <DialogDescription className="text-pretty">Test how your sender handles errors, empty replies and slow endpoints.</DialogDescription>
+          </DialogHeader>
+          <div className="flex flex-wrap gap-2" role="group" aria-label="Presets">
+            {PRESETS.map((p) => (
+              <Button
+                key={p.label}
+                type="button"
+                size="sm"
+                variant="outline"
+                aria-pressed={same(draft, p.value)}
+                className={cn(same(draft, p.value) && "border-primary text-primary")}
+                onClick={() => setDraft(p.value)}
+              >
+                {p.label}
               </Button>
+            ))}
+          </div>
+          <div className="grid grid-cols-2 gap-4">
+            <div className="grid gap-1.5">
+              <Label htmlFor="rs-status" className="text-xs text-muted-foreground">
+                Status code
+              </Label>
+              <Input id="rs-status" type="number" min={200} max={599} className="font-mono tabular-nums" value={draft.status} onChange={(e) => set("status", Number(e.target.value))} />
             </div>
-          </form>
-        </Dialog.Popup>
-      </Dialog.Portal>
-    </Dialog.Root>
+            <div className="grid gap-1.5">
+              <Label htmlFor="rs-type" className="text-xs text-muted-foreground">
+                Content type
+              </Label>
+              <Input id="rs-type" className="font-mono" value={draft.contentType} onChange={(e) => set("contentType", e.target.value)} spellCheck={false} />
+            </div>
+            <div className="col-span-2 grid gap-1.5">
+              <Label htmlFor="rs-body" className="text-xs text-muted-foreground">
+                Body <span className="font-normal text-faint">(empty = a small JSON acknowledgement)</span>
+              </Label>
+              <Textarea id="rs-body" rows={4} className="font-mono" value={draft.body} onChange={(e) => set("body", e.target.value)} spellCheck={false} />
+            </div>
+            <div className="col-span-2 grid gap-3">
+              <div className="flex justify-between text-xs">
+                <span className="font-medium text-muted-foreground">Delay before answering</span>
+                <span className="font-mono text-foreground tabular-nums">{(draft.delayMs / 1000).toFixed(1)} s</span>
+              </div>
+              <Slider aria-label="Delay before answering" min={0} max={30000} step={500} value={[draft.delayMs]} onValueChange={([v]) => set("delayMs", v ?? 0)} />
+            </div>
+          </div>
+          {error && (
+            <p role="alert" className="text-sm text-destructive">
+              {error}
+            </p>
+          )}
+          <DialogFooter>
+            <DialogClose asChild>
+              <Button type="button" variant="ghost">
+                Cancel
+              </Button>
+            </DialogClose>
+            <Button type="submit">Save response</Button>
+          </DialogFooter>
+        </form>
+      </DialogContent>
+    </Dialog>
   );
 }

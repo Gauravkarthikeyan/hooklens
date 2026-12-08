@@ -116,13 +116,14 @@ export function fullUrl(base: string, r: { path: string; query: string }): strin
   return `${base}${r.path === "/" ? "" : r.path}${r.query ? `?${r.query}` : ""}`;
 }
 
-export const METHOD_COLOR: Record<string, string> = {
-  GET: "text-get",
-  POST: "text-post",
-  PUT: "text-put",
-  PATCH: "text-patch",
-  DELETE: "text-delete",
-};
+/** "Today", "Yesterday", then "Mon 7 Dec" (local time), for grouping the request list. */
+export function dayLabel(ts: number, now = Date.now()): string {
+  const day = (t: number) => new Date(t).setHours(0, 0, 0, 0);
+  const diff = Math.round((day(now) - day(ts)) / 86_400_000);
+  if (diff === 0) return "Today";
+  if (diff === 1) return "Yesterday";
+  return new Date(ts).toLocaleDateString(undefined, { weekday: "short", day: "numeric", month: "short" });
+}
 
 export function textToBase64(text: string): string {
   let bin = "";

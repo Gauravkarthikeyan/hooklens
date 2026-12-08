@@ -6,6 +6,15 @@
     <meta name="color-scheme" content="dark light" />
     <title>hooklens</title>
     <link rel="icon" href="/favicon.svg" type="image/svg+xml" />
+    <script>
+      // Apply the theme before first paint, so dark-mode users never see a white flash.
+      try {
+        var t = localStorage.getItem("hooklens:theme");
+        if (t === "dark" || (t !== "light" && matchMedia("(prefers-color-scheme: dark)").matches)) {
+          document.documentElement.classList.add("dark");
+        }
+      } catch (e) {}
+    </script>
   </head>
   <body>
     <div id="root"></div>

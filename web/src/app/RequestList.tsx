@@ -1,11 +1,12 @@
 import { Search } from "lucide-react";
-import { useEffect, useMemo, useRef, useState } from "react";
-import { cn } from "../lib/cn";
-import { bytes, relativeTime } from "../lib/format";
-import type { RequestSummary } from "../lib/types";
-import { Kbd } from "../ui/Kbd";
-import { MethodBadge } from "../ui/MethodBadge";
-import { Skeleton } from "../ui/Skeleton";
+import { Fragment, useEffect, useMemo, useRef, useState } from "react";
+import { MethodPill } from "@/components/bits";
+import { Input } from "@/components/ui/input";
+import { Kbd } from "@/components/ui/kbd";
+import { Skeleton } from "@/components/ui/skeleton";
+import { bytes, dayLabel, relativeTime } from "@/lib/format";
+import type { RequestSummary } from "@/lib/types";
+import { cn } from "@/lib/utils";
 
 export function RequestList({
   requests,
@@ -21,6 +22,7 @@ export function RequestList({
   const [filter, setFilter] = useState("");
   const [, tick] = useState(0);
   const listRef = useRef<HTMLUListElement>(null);
+  const inputRef = useRef<HTMLInputElement>(null);
 
   // Keep "12s ago" honest.
   useEffect(() => {
@@ -34,11 +36,17 @@ export function RequestList({
     return requests.filter((r) => `${r.method} ${r.path}?${r.query} ${r.contentType ?? ""} ${r.hint ?? ""}`.toLowerCase().includes(q));
   }, [requests, filter]);
 
-  // j/k and the arrow keys move through the list, like a mail client.
+  // j/k and the arrow keys move through the list like a mail client; "/" filters.
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
       const el = e.target as HTMLElement;
-      if (el.closest("input, textarea, [role=dialog]") || e.metaKey || e.ctrlKey || !shown?.length) return;
+      if (el.closest("input, textarea, [role=dialog]") || e.metaKey || e.ctrlKey) return;
+      if (e.key === "/") {
+        e.preventDefault();
+        inputRef.current?.focus();
+        return;
+      }
+      if (!shown?.length) return;
       const dir = e.key === "j" || e.key === "ArrowDown" ? 1 : e.key === "k" || e.key === "ArrowUp" ? -1 : 0;
       if (!dir) return;
       e.preventDefault();
@@ -52,69 +60,87 @@ export function RequestList({
   }, [shown, selectedId, onSelect]);
 
   return (
-    <div className="flex min-h-0 flex-col">
-      <div className="border-b border-line p-3">
+    <div className="flex min-h-0 flex-1 flex-col">
+      <div className="border-b p-3">
         <div className="relative">
           <Search className="pointer-events-none absolute left-2.5 top-1/2 size-3.5 -translate-y-1/2 text-faint" aria-hidden />
-          <input
+          <Input
+            ref={inputRef}
             value={filter}
             onChange={(e) => setFilter(e.target.value)}
+            onKeyDown={(e) => e.key === "Escape" && (setFilter(""), e.currentTarget.blur())}
             placeholder="Filter by event, path, method"
             aria-label="Filter requests"
-            className="h-8 w-full rounded-md border border-line bg-bg pl-8 pr-3 text-sm outline-none transition-colors placeholder:text-faint focus:border-accent"
+            className="h-8 pl-8 pr-8"
           />
+          {!filter && <Kbd className="absolute right-2 top-1/2 -translate-y-1/2">/</Kbd>}
         </div>
       </div>
 
       {shown === null ? (
         <div className="space-y-3 p-4" aria-label="Loading requests">
           {Array.from({ length: 6 }, (_, i) => (
-            <Skeleton key={i} className="h-9" />
+            <Skeleton key={i} className="h-10" />
           ))}
         </div>
       ) : shown.length === 0 ? (
-        <p className="p-6 text-center text-sm text-muted">No requests match “{filter}”.</p>
+        <p className="p-6 text-center text-sm text-muted-foreground">No requests match “{filter}”.</p>
       ) : (
         <ul ref={listRef} className="min-h-0 flex-1 overflow-y-auto" aria-label="Requests">
-          {shown.map((r) => (
-            <li key={r.id} data-id={r.id}>
-              <button
-                type="button"
-                onClick={() => onSelect(r.id)}
-                aria-current={r.id === selectedId ? "true" : undefined}
-                className={cn(
-                  "relative flex w-full items-center gap-2 border-b border-line/60 px-4 py-2.5 text-left transition-colors duration-150",
-                  r.id === selectedId ? "bg-raised" : "hover:bg-raised/60",
-                  isFresh(r.id) && "animate-[arrive_1.2s_ease-out]",
+          {shown.map((r, i) => {
+            const day = dayLabel(r.receivedAt);
+            const selected = r.id === selectedId;
+            return (
+              <Fragment key={r.id}>
+                {(i === 0 || dayLabel(shown[i - 1]!.receivedAt) !== day) && (
+                  <li aria-hidden className="sticky top-0 z-10 border-b bg-background/90 px-4 py-1 text-[11px] font-medium text-faint backdrop-blur">
+                    {day}
+                  </li>
                 )}
-              >
-                {r.id === selectedId && <span className="absolute inset-y-0 left-0 w-0.5 bg-accent" aria-hidden />}
-                <MethodBadge method={r.method} />
-                <span className="min-w-0 flex-1">
-                  <span className="block truncate font-mono text-[13px]">
-                    {r.path}
-                    {r.query && <span className="text-faint">?{r.query}</span>}
-                  </span>
-                  <span className="mt-0.5 flex min-w-0 gap-2 text-xs text-faint tabular-nums">
-                    {r.hint && (
-                      <>
-                        <span className="truncate font-mono text-muted">{r.hint}</span>
-                        <span aria-hidden>·</span>
-                      </>
+                <li data-id={r.id}>
+                  <button
+                    type="button"
+                    onClick={() => onSelect(r.id)}
+                    aria-current={selected ? "true" : undefined}
+                    className={cn(
+                      "relative flex w-full items-center gap-3 border-b border-border/60 px-4 py-2.5 text-left transition-colors duration-150",
+                      selected ? "bg-accent" : "hover:bg-accent/50",
+                      isFresh(r.id) && "animate-[arrive_1.2s_ease-out]",
                     )}
-                    <span className="shrink-0">{relativeTime(r.receivedAt)}</span>
-                    <span aria-hidden>·</span>
-                    <span className="shrink-0">{bytes(r.bodySize)}</span>
-                  </span>
-                </span>
-              </button>
-            </li>
-          ))}
+                  >
+                    {selected && <span className="absolute inset-y-1.5 left-0 w-[3px] rounded-r bg-primary" aria-hidden />}
+                    <MethodPill method={r.method} />
+                    <span className="min-w-0 flex-1">
+                      <span className="block truncate font-mono text-[13px]">
+                        {r.path}
+                        {r.query && <span className="text-faint">?{r.query}</span>}
+                      </span>
+                      <span className="mt-0.5 flex min-w-0 gap-2 text-xs text-faint tabular-nums">
+                        {r.hint && (
+                          <>
+                            <span className="truncate font-mono text-primary/90">{r.hint}</span>
+                            <span aria-hidden>·</span>
+                          </>
+                        )}
+                        <span className="shrink-0">{relativeTime(r.receivedAt)}</span>
+                        <span aria-hidden>·</span>
+                        <span className="shrink-0">{bytes(r.bodySize)}</span>
+                      </span>
+                    </span>
+                  </button>
+                </li>
+              </Fragment>
+            );
+          })}
         </ul>
       )}
-      <p className="hidden border-t border-line px-4 py-2 text-xs text-faint lg:flex lg:items-center lg:gap-1.5">
+      <p className="hidden border-t px-4 py-2 text-xs text-faint lg:flex lg:items-center lg:gap-1.5">
         <Kbd>j</Kbd>
-        <Kbd>k</Kbd> to move through requests
+        <Kbd>k</Kbd> move
+        <span className="mx-1" aria-hidden>
+          ·
+        </span>
+        <Kbd>?</Kbd> all shortcuts
       </p>
     </div>
   );
