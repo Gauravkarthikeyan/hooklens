@@ -1,6 +1,6 @@
 import { createHmac } from "node:crypto";
 import { describe, expect, it } from "vitest";
-import { verifySignature, type Signable } from "./signatures";
+import { verifySignature, type Signable } from "./signatures.js";
 
 const req = (headers: [string, string][], body: string, receivedAt = Date.now()): Signable => ({
   headers,

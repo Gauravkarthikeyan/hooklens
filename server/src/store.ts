@@ -1,5 +1,6 @@
 import { randomBytes } from "node:crypto";
 import { DatabaseSync } from "node:sqlite";
+import type { Provider } from "./signatures.js";
 
 /** What the capture URL answers with. */
 export interface ResponseSettings {
@@ -24,6 +25,13 @@ export interface Inbox {
   requestCount: number;
   lastRequestAt: number | null;
   response: ResponseSettings;
+  /** Signature checking, if set up. The secret itself never leaves the server. */
+  verify: { provider: Provider; secretHint: string } | null;
+}
+
+export interface Verifier {
+  provider: Provider;
+  secret: string;
 }
 
 export interface CapturedRequest {
@@ -87,22 +95,34 @@ export class Store {
       );
       CREATE INDEX IF NOT EXISTS requests_by_inbox ON requests (inbox_id, received_at DESC);
     `);
+    // Added in v0.2; older databases get the column on first start.
+    const cols = this.db.prepare("PRAGMA table_info(inboxes)").all() as { name: string }[];
+    if (!cols.some((c) => c.name === "verify")) this.db.exec("ALTER TABLE inboxes ADD COLUMN verify TEXT");
   }
 
   createInbox(name?: string): Inbox {
     const inbox = { id: newId(), name: name?.trim() || "Untitled inbox", createdAt: Date.now() };
     this.db.prepare("INSERT INTO inboxes (id, name, created_at) VALUES (?, ?, ?)").run(inbox.id, inbox.name, inbox.createdAt);
-    return { ...inbox, requestCount: 0, lastRequestAt: null, response: { ...DEFAULT_RESPONSE } };
+    return { ...inbox, requestCount: 0, lastRequestAt: null, response: { ...DEFAULT_RESPONSE }, verify: null };
   }
 
   setResponse(id: string, response: ResponseSettings): boolean {
     return this.db.prepare("UPDATE inboxes SET response = ? WHERE id = ?").run(JSON.stringify(response), id).changes > 0;
   }
 
+  setVerifier(id: string, v: Verifier | null): boolean {
+    return this.db.prepare("UPDATE inboxes SET verify = ? WHERE id = ?").run(v ? JSON.stringify(v) : null, id).changes > 0;
+  }
+
+  getVerifier(id: string): Verifier | null {
+    const row = this.db.prepare("SELECT verify FROM inboxes WHERE id = ?").get(id) as { verify: string | null } | undefined;
+    return row?.verify ? (JSON.parse(row.verify) as Verifier) : null;
+  }
+
   listInboxes(): Inbox[] {
     const rows = this.db
       .prepare(
-        `SELECT i.id, i.name, i.created_at, i.response, COUNT(r.id) AS n, MAX(r.received_at) AS last
+        `SELECT i.id, i.name, i.created_at, i.response, i.verify, COUNT(r.id) AS n, MAX(r.received_at) AS last
          FROM inboxes i LEFT JOIN requests r ON r.inbox_id = i.id
          GROUP BY i.id ORDER BY COALESCE(MAX(r.received_at), i.created_at) DESC`,
       )
@@ -113,7 +133,7 @@ export class Store {
   getInbox(id: string): Inbox | undefined {
     const row = this.db
       .prepare(
-        `SELECT i.id, i.name, i.created_at, i.response, COUNT(r.id) AS n, MAX(r.received_at) AS last
+        `SELECT i.id, i.name, i.created_at, i.response, i.verify, COUNT(r.id) AS n, MAX(r.received_at) AS last
          FROM inboxes i LEFT JOIN requests r ON r.inbox_id = i.id
          WHERE i.id = ? GROUP BY i.id`,
       )
@@ -201,7 +221,13 @@ function toInbox(row: Record<string, unknown>): Inbox {
     requestCount: Number(row.n ?? 0),
     lastRequestAt: row.last == null ? null : Number(row.last),
     response: row.response == null ? { ...DEFAULT_RESPONSE } : { ...DEFAULT_RESPONSE, ...JSON.parse(String(row.response)) },
+    verify: row.verify == null ? null : publicVerifier(JSON.parse(String(row.verify)) as Verifier),
   };
+}
+
+/** Enough to recognise which secret is set ("…3f9a"), not enough to use it. */
+function publicVerifier(v: Verifier) {
+  return { provider: v.provider, secretHint: `…${v.secret.slice(-4)}` };
 }
 
 function toRequest(row: Record<string, unknown>): CapturedRequest {

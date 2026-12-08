@@ -1,3 +1,4 @@
+import { createHmac } from "node:crypto";
 import { afterEach, describe, expect, it } from "vitest";
 import { createApp, eventHint, parseResponse, replayUrl } from "./app.js";
 import { Store } from "./store.js";
@@ -213,5 +214,33 @@ describe("eventHint", () => {
     const full = (await (await app.request(`/api/requests/${first!.id}`)).json()) as { hint: string; bodyBase64: string };
     expect(full.hint).toBe("charge.refunded");
     expect(full.bodyBase64).toBeTruthy();
+  });
+});
+
+describe("signature verification", () => {
+  const gh = (secret: string, body: string) => `sha256=${createHmac("sha256", secret).update(body).digest("hex")}`;
+
+  it("checks captured requests once a secret is set, and never returns the secret", async () => {
+    const { app, inbox } = setup();
+    const put = (body: unknown) =>
+      app.request(`/api/inboxes/${inbox.id}/verify`, { method: "PUT", headers: { "content-type": "application/json" }, body: JSON.stringify(body) });
+
+    expect((await put({ provider: "gitlab", secret: "x" })).status).toBe(400);
+    const res = await put({ provider: "github", secret: "s3cret-abcd" });
+    const text = await res.text();
+    expect(text).not.toContain("s3cret");
+    expect(JSON.parse(text).verify).toEqual({ provider: "github", secretHint: "…abcd" });
+
+    const body = '{"zen":"Keep it logically awesome."}';
+    await app.request(`/h/${inbox.id}`, { method: "POST", headers: { "x-hub-signature-256": gh("s3cret-abcd", body) }, body });
+    await app.request(`/h/${inbox.id}`, { method: "POST", headers: { "x-hub-signature-256": gh("wrong", body) }, body });
+    const list = (await (await app.request(`/api/inboxes/${inbox.id}/requests`)).json()) as { id: string; signature: { valid: boolean } }[];
+    expect(list.map((r) => r.signature.valid)).toEqual([false, true]);
+    const full = (await (await app.request(`/api/requests/${list[1]!.id}`)).json()) as { signature: { valid: boolean; reason: string } };
+    expect(full.signature).toMatchObject({ valid: true, provider: "github" });
+
+    await put({ provider: null });
+    const after = (await (await app.request(`/api/inboxes/${inbox.id}/requests`)).json()) as { signature: unknown }[];
+    expect(after[0]!.signature).toBeNull();
   });
 });

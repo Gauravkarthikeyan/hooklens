@@ -1,7 +1,8 @@
 import { EventEmitter } from "node:events";
 import { Hono, type Context } from "hono";
 import { streamSSE } from "hono/streaming";
-import type { CapturedRequest, ResponseSettings, Store } from "./store.js";
+import { PROVIDERS, verifySignature, type Provider } from "./signatures.js";
+import type { CapturedRequest, ResponseSettings, Store, Verifier } from "./store.js";
 
 export interface AppOptions {
   store: Store;
@@ -67,9 +68,9 @@ export function eventHint(r: Pick<CapturedRequest, "headers" | "bodyBase64" | "b
 }
 
 /** What the list view and the live stream carry: everything but the body, plus a hint. */
-export function summary(r: CapturedRequest) {
+export function summary(r: CapturedRequest, verifier: Verifier | null = null) {
   const { bodyBase64: _body, ...rest } = r;
-  return { ...rest, hint: eventHint(r) };
+  return { ...rest, hint: eventHint(r), signature: verifier ? verifySignature(verifier.provider, verifier.secret, r) : null };
 }
 
 export function createApp(opts: AppOptions) {
@@ -150,6 +151,12 @@ export function createApp(opts: AppOptions) {
     if (typeof parsed === "string") return c.json({ error: parsed }, 400);
     return store.setResponse(c.req.param("id"), parsed) ? c.json(store.getInbox(c.req.param("id"))) : c.json({ error: "not found" }, 404);
   });
+  // Signature checking: {provider, secret} to set, {provider: null} to turn off.
+  api.put("/inboxes/:id/verify", async (c) => {
+    const parsed = parseVerifier(await c.req.json().catch(() => null));
+    if (typeof parsed === "string") return c.json({ error: parsed }, 400);
+    return store.setVerifier(c.req.param("id"), parsed) ? c.json(store.getInbox(c.req.param("id"))) : c.json({ error: "not found" }, 404);
+  });
   api.delete("/inboxes/:id", (c) =>
     store.deleteInbox(c.req.param("id")) ? c.body(null, 204) : c.json({ error: "not found" }, 404),
   );
@@ -157,13 +164,14 @@ export function createApp(opts: AppOptions) {
   api.get("/inboxes/:id/requests", (c) => {
     const limit = Math.min(200, Math.max(1, Number(c.req.query("limit") ?? 50)));
     const before = c.req.query("before");
-    return c.json(store.listRequests(c.req.param("id"), limit, before ? Number(before) : undefined).map(summary));
+    const verifier = store.getVerifier(c.req.param("id"));
+    return c.json(store.listRequests(c.req.param("id"), limit, before ? Number(before) : undefined).map((r) => summary(r, verifier)));
   });
   api.delete("/inboxes/:id/requests", (c) => c.json({ deleted: store.clearInbox(c.req.param("id")) }));
 
   api.get("/requests/:id", (c) => {
     const r = store.getRequest(c.req.param("id"));
-    return r ? c.json({ ...r, hint: eventHint(r) }) : c.json({ error: "not found" }, 404);
+    return r ? c.json({ ...r, ...summary(r, store.getVerifier(r.inboxId)) }) : c.json({ error: "not found" }, 404);
   });
   api.delete("/requests/:id", (c) =>
     store.deleteRequest(c.req.param("id")) ? c.body(null, 204) : c.json({ error: "not found" }, 404),
@@ -175,7 +183,7 @@ export function createApp(opts: AppOptions) {
     if (!store.getInbox(inboxId)) return c.json({ error: "not found" }, 404);
     return streamSSE(c, async (stream) => {
       const onRequest = (r: CapturedRequest) => {
-        void stream.writeSSE({ event: "request", data: JSON.stringify(summary(r)), id: r.id });
+        void stream.writeSSE({ event: "request", data: JSON.stringify(summary(r, store.getVerifier(inboxId))), id: r.id });
       };
       live.on(inboxId, onRequest);
       stream.onAbort(() => {
@@ -246,6 +254,17 @@ export function parseResponse(input: unknown): ResponseSettings | string {
   if (body.length > 64_000) return "body must be under 64 KB";
   const contentType = typeof r.contentType === "string" && r.contentType.trim() ? r.contentType.trim() : "text/plain";
   return { status, contentType, body, delayMs };
+}
+
+/** Validates a verify payload; null turns checking off, a string is an error. */
+export function parseVerifier(input: unknown): Verifier | null | string {
+  if (typeof input !== "object" || input === null) return "expected a JSON object";
+  const { provider, secret } = input as Record<string, unknown>;
+  if (provider === null) return null;
+  if (!PROVIDERS.includes(provider as Provider)) return `provider must be one of ${PROVIDERS.join(", ")} (or null)`;
+  if (typeof secret !== "string" || !secret.trim()) return "secret required";
+  if (secret.length > 512) return "secret is too long";
+  return { provider: provider as Provider, secret: secret.trim() };
 }
 
 /** target base + the captured subpath + the captured query. */
