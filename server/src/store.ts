@@ -179,19 +179,28 @@ export class Store {
     return saved;
   }
 
-  /** Newest first. `before` is a receivedAt cursor for paging. */
-  listRequests(inboxId: string, limit = 50, before?: number): CapturedRequest[] {
-    const rows = (
-      before === undefined
-        ? this.db
-            .prepare("SELECT * FROM requests WHERE inbox_id = ? ORDER BY received_at DESC, rowid DESC LIMIT ?")
-            .all(inboxId, limit)
-        : this.db
-            .prepare(
-              "SELECT * FROM requests WHERE inbox_id = ? AND received_at < ? ORDER BY received_at DESC, rowid DESC LIMIT ?",
-            )
-            .all(inboxId, before, limit)
-    ) as Record<string, unknown>[];
+  /**
+   * Newest first. `before` is a receivedAt cursor for paging. `q` matches
+   * (case-insensitively, as a plain substring) the path, query, method,
+   * headers or body text.
+   */
+  listRequests(inboxId: string, limit = 50, before?: number, q?: string): CapturedRequest[] {
+    const where = ["inbox_id = ?"];
+    const args: (string | number)[] = [inboxId];
+    if (before !== undefined) {
+      where.push("received_at < ?");
+      args.push(before);
+    }
+    if (q?.trim()) {
+      // Escape LIKE's wildcards so "100%" means the text "100%".
+      const like = `%${q.trim().replace(/[\\%_]/g, "\\$&")}%`;
+      const cols = ["path", "query", "method", "headers", "CAST(body AS TEXT)"];
+      where.push(`(${cols.map((col) => `${col} LIKE ? ESCAPE '\\'`).join(" OR ")})`);
+      args.push(...cols.map(() => like));
+    }
+    const rows = this.db
+      .prepare(`SELECT * FROM requests WHERE ${where.join(" AND ")} ORDER BY received_at DESC, rowid DESC LIMIT ?`)
+      .all(...args, limit) as Record<string, unknown>[];
     return rows.map(toRequest);
   }
 

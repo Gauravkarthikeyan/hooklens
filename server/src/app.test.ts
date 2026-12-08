@@ -244,3 +244,32 @@ describe("signature verification", () => {
     expect(after[0]!.signature).toBeNull();
   });
 });
+
+describe("export", () => {
+  it("downloads every request with its body, oldest first", async () => {
+    const { app, inbox } = setup();
+    await app.request(`/h/${inbox.id}/a`, { method: "POST", body: "one" });
+    await app.request(`/h/${inbox.id}/b`, { method: "POST", body: "two" });
+    const res = await app.request(`/api/inboxes/${inbox.id}/export`);
+    expect(res.headers.get("content-disposition")).toBe('attachment; filename="hooklens-stripe-test.json"');
+    const data = (await res.json()) as { format: string; requests: { path: string; bodyBase64: string }[] };
+    expect(data.format).toBe("hooklens-export/1");
+    expect(data.requests.map((r) => [r.path, Buffer.from(r.bodyBase64, "base64").toString()])).toEqual([["/a", "one"], ["/b", "two"]]);
+    expect((await app.request("/api/inboxes/nope/export")).status).toBe(404);
+  });
+});
+
+describe("search", () => {
+  it("finds requests by text inside the body, case-insensitively, with % taken literally", async () => {
+    const { app, inbox } = setup();
+    await app.request(`/h/${inbox.id}/a`, { method: "POST", body: '{"customer":"cus_Mira"}' });
+    await app.request(`/h/${inbox.id}/b`, { method: "POST", body: '{"discount":"100%"}' });
+    await app.request(`/h/${inbox.id}/c`, { method: "POST", body: '{"discount":"1000"}' });
+    const find = async (q: string) =>
+      ((await (await app.request(`/api/inboxes/${inbox.id}/requests?q=${encodeURIComponent(q)}`)).json()) as { path: string }[]).map((r) => r.path);
+    expect(await find("CUS_mira")).toEqual(["/a"]);
+    expect(await find("100%")).toEqual(["/b"]);
+    expect(await find("/c")).toEqual(["/c"]);
+    expect(await find("nothing like it")).toEqual([]);
+  });
+});

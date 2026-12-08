@@ -165,7 +165,19 @@ export function createApp(opts: AppOptions) {
     const limit = Math.min(200, Math.max(1, Number(c.req.query("limit") ?? 50)));
     const before = c.req.query("before");
     const verifier = store.getVerifier(c.req.param("id"));
-    return c.json(store.listRequests(c.req.param("id"), limit, before ? Number(before) : undefined).map((r) => summary(r, verifier)));
+    const q = c.req.query("q");
+    return c.json(store.listRequests(c.req.param("id"), limit, before ? Number(before) : undefined, q).map((r) => summary(r, verifier)));
+  });
+  // Everything in an inbox as one JSON file (bodies base64), oldest first, for
+  // attaching to a bug report or diffing two runs.
+  api.get("/inboxes/:id/export", (c) => {
+    const inbox = store.getInbox(c.req.param("id"));
+    if (!inbox) return c.json({ error: "not found" }, 404);
+    const verifier = store.getVerifier(inbox.id);
+    const requests = store.listRequests(inbox.id, store.maxPerInbox).reverse().map((r) => ({ ...r, ...summary(r, verifier), bodyBase64: r.bodyBase64 }));
+    const slug = inbox.name.toLowerCase().replace(/[^a-z0-9]+/g, "-").replace(/^-|-$/g, "") || inbox.id;
+    c.header("content-disposition", `attachment; filename="hooklens-${slug}.json"`);
+    return c.json({ format: "hooklens-export/1", exportedAt: Date.now(), inbox: { id: inbox.id, name: inbox.name }, requests });
   });
   api.delete("/inboxes/:id/requests", (c) => c.json({ deleted: store.clearInbox(c.req.param("id")) }));
 
