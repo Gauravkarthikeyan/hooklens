@@ -205,10 +205,13 @@ describe("eventHint", () => {
     expect(eventHint({ headers: [], bodyBase64: Buffer.from("not json").toString("base64"), bodySize: 8 })).toBeNull();
   });
 
-  it("is included in list summaries", async () => {
+  it("is included in list summaries and the full request", async () => {
     const { app, inbox } = setup();
     await app.request(`/h/${inbox.id}`, { method: "POST", body: JSON.stringify({ type: "charge.refunded" }) });
-    const [first] = (await (await app.request(`/api/inboxes/${inbox.id}/requests`)).json()) as { hint: string }[];
+    const [first] = (await (await app.request(`/api/inboxes/${inbox.id}/requests`)).json()) as { id: string; hint: string }[];
     expect(first!.hint).toBe("charge.refunded");
+    const full = (await (await app.request(`/api/requests/${first!.id}`)).json()) as { hint: string; bodyBase64: string };
+    expect(full.hint).toBe("charge.refunded");
+    expect(full.bodyBase64).toBeTruthy();
   });
 });

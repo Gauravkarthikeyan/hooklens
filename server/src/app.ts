@@ -163,7 +163,7 @@ export function createApp(opts: AppOptions) {
 
   api.get("/requests/:id", (c) => {
     const r = store.getRequest(c.req.param("id"));
-    return r ? c.json(r) : c.json({ error: "not found" }, 404);
+    return r ? c.json({ ...r, hint: eventHint(r) }) : c.json({ error: "not found" }, 404);
   });
   api.delete("/requests/:id", (c) =>
     store.deleteRequest(c.req.param("id")) ? c.body(null, 204) : c.json({ error: "not found" }, 404),
