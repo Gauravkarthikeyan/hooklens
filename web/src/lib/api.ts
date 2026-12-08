@@ -1,4 +1,4 @@
-import type { CapturedRequest, Inbox, ReplayResult, RequestSummary, ResponseSettings } from "./types";
+import type { CapturedRequest, Inbox, Provider, ReplayResult, RequestSummary, ResponseSettings } from "./types";
 
 const TOKEN_KEY = "hooklens:token";
 
@@ -46,6 +46,8 @@ export const api = {
   renameInbox: (id: string, name: string) => call<Inbox>(`/inboxes/${id}`, { method: "PATCH", ...json({ name }) }),
   deleteInbox: (id: string) => call<void>(`/inboxes/${id}`, { method: "DELETE" }),
   setResponse: (id: string, r: ResponseSettings) => call<Inbox>(`/inboxes/${id}/response`, { method: "PUT", ...json(r) }),
+  setVerify: (id: string, v: { provider: Provider; secret: string } | { provider: null }) =>
+    call<Inbox>(`/inboxes/${id}/verify`, { method: "PUT", ...json(v) }),
   requests: (inboxId: string, before?: number) =>
     call<RequestSummary[]>(`/inboxes/${inboxId}/requests?limit=100${before ? `&before=${before}` : ""}`),
   clear: (inboxId: string) => call<{ deleted: number }>(`/inboxes/${inboxId}/requests`, { method: "DELETE" }),

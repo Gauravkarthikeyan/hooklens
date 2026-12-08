@@ -1,5 +1,5 @@
-import { Eraser, Reply, Trash2 } from "lucide-react";
-import { useEffect, useMemo, useState, useSyncExternalStore } from "react";
+import { Eraser, Reply, ShieldCheck, ShieldOff, Trash2 } from "lucide-react";
+import { useEffect, useMemo, useRef, useState, useSyncExternalStore } from "react";
 import { toast } from "sonner";
 import { Confirm, CopyButton, IconAction, InboxGlyph } from "@/components/bits";
 import { Button } from "@/components/ui/button";
@@ -15,6 +15,7 @@ import { EmptyInbox } from "./EmptyInbox";
 import { RequestDetail } from "./RequestDetail";
 import { RequestList } from "./RequestList";
 import { ResponseSettingsDialog } from "./ResponseSettingsDialog";
+import { PROVIDER_NAME, VerifyDialog } from "./VerifyDialog";
 
 const STATUS_TEXT: Record<LiveStatus, string> = { live: "Live", connecting: "Connecting", offline: "Offline" };
 
@@ -48,6 +49,15 @@ export function InboxView({
   const select = (id: string) => navigate({ inboxId: inbox.id, requestId: id });
   const isWide = useWide();
 
+  // A new secret changes every verdict: refetch whenever it changes (not on mount).
+  const verifyKey = inbox.verify ? `${inbox.verify.provider}${inbox.verify.secretHint}` : "off";
+  const prevKey = useRef(verifyKey);
+  useEffect(() => {
+    if (verifyKey === prevKey.current) return;
+    prevKey.current = verifyKey;
+    void reload();
+  }, [verifyKey, reload]);
+
   // Open the newest request when nothing is selected yet.
   useEffect(() => {
     if (!requestId && requests?.[0]) navigate({ inboxId: inbox.id, requestId: requests[0].id }, true);
@@ -74,7 +84,7 @@ export function InboxView({
   const list = <RequestList requests={requests} selectedId={requestId} onSelect={select} isFresh={isFresh} />;
   const detail = requestId ? (
     <RequestDetail
-      key={requestId}
+      key={`${requestId}:${verifyKey}`}
       requestId={requestId}
       onDeleted={(id) => {
         remove(id);
@@ -104,6 +114,16 @@ export function InboxView({
         {requests && requests.length > 0 && <ActivityStrip requests={requests} />}
 
         <div className="ml-auto flex items-center gap-1">
+          <VerifyDialog
+            inbox={inbox}
+            onSaved={onChanged}
+            trigger={
+              <Button size="sm" variant="outline" className="gap-1.5">
+                {inbox.verify ? <ShieldCheck className="text-success" /> : <ShieldOff className="text-faint" />}
+                {inbox.verify ? PROVIDER_NAME[inbox.verify.provider] : "Signatures"}
+              </Button>
+            }
+          />
           <ResponseSettingsDialog
             inbox={inbox}
             onSaved={onChanged}
@@ -162,7 +182,7 @@ export function InboxView({
           </ResizablePanel>
         </ResizablePanelGroup>
       ) : (
-        <div className="grid min-h-0 flex-1 grid-rows-[minmax(12rem,40%)_1fr]">
+        <div className="grid min-h-0 flex-1 grid-cols-[minmax(0,1fr)] grid-rows-[minmax(12rem,40%)_1fr]">
           <div className="flex min-h-0 flex-col border-b">{list}</div>
           <div className="flex min-h-0 min-w-0 flex-col">{detail}</div>
         </div>

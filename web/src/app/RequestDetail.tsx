@@ -1,4 +1,4 @@
-import { Trash2 } from "lucide-react";
+import { ShieldAlert, ShieldCheck, Trash2 } from "lucide-react";
 import { useEffect, useState } from "react";
 import { toast } from "sonner";
 import { Confirm, CopyButton, IconAction, MethodPill } from "@/components/bits";
@@ -9,6 +9,7 @@ import { bytes, clockTime, fullUrl, relativeTime, toCurl } from "@/lib/format";
 import type { CapturedRequest } from "@/lib/types";
 import { BodyViewer, KeyValueTable } from "./BodyViewer";
 import { ReplayPanel } from "./ReplayPanel";
+import { PROVIDER_NAME } from "./VerifyDialog";
 
 export function RequestDetail({ requestId, onDeleted }: { requestId: string; onDeleted: (id: string) => void }) {
   const [req, setReq] = useState<CapturedRequest | null>(null);
@@ -88,6 +89,22 @@ export function RequestDetail({ requestId, onDeleted }: { requestId: string; onD
             </div>
           ))}
         </dl>
+        {req.signature && (
+          <div
+            role="status"
+            className={`mt-3 flex items-start gap-2.5 rounded-lg border px-3 py-2.5 text-sm ${
+              req.signature.valid ? "border-success/30 bg-success/8" : "border-destructive/30 bg-destructive/8"
+            }`}
+          >
+            {req.signature.valid ? <ShieldCheck className="mt-0.5 size-4 shrink-0 text-success" aria-hidden /> : <ShieldAlert className="mt-0.5 size-4 shrink-0 text-destructive" aria-hidden />}
+            <p className="text-pretty">
+              <span className={`font-medium ${req.signature.valid ? "text-success" : "text-destructive"}`}>
+                {PROVIDER_NAME[req.signature.provider]} signature {req.signature.valid ? "valid" : "invalid"}.
+              </span>{" "}
+              <span className="text-muted-foreground">{req.signature.reason}</span>
+            </p>
+          </div>
+        )}
       </div>
 
       <Tabs value={tab} onValueChange={setTab} className="min-h-0 flex-1 gap-0">

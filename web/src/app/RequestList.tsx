@@ -1,4 +1,4 @@
-import { Search } from "lucide-react";
+import { Search, ShieldAlert, ShieldCheck } from "lucide-react";
 import { Fragment, useEffect, useMemo, useRef, useState } from "react";
 import { MethodPill } from "@/components/bits";
 import { Input } from "@/components/ui/input";
@@ -127,6 +127,12 @@ export function RequestList({
                         <span className="shrink-0">{bytes(r.bodySize)}</span>
                       </span>
                     </span>
+                    {r.signature &&
+                      (r.signature.valid ? (
+                        <ShieldCheck className="size-4 shrink-0 text-success" aria-label="Signature valid" />
+                      ) : (
+                        <ShieldAlert className="size-4 shrink-0 text-destructive" aria-label="Signature invalid" />
+                      ))}
                   </button>
                 </li>
               </Fragment>

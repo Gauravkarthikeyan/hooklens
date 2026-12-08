@@ -12,6 +12,15 @@ export interface Inbox {
   requestCount: number;
   lastRequestAt: number | null;
   response: ResponseSettings;
+  verify: { provider: Provider; secretHint: string } | null;
+}
+
+export type Provider = "stripe" | "github" | "slack";
+
+export interface SignatureCheck {
+  provider: Provider;
+  valid: boolean;
+  reason: string;
 }
 
 export interface RequestSummary {
@@ -27,6 +36,8 @@ export interface RequestSummary {
   ip: string | null;
   /** Event name worked out by the server (e.g. "invoice.paid"), if any. */
   hint?: string | null;
+  /** Present when the inbox has a signing secret set. */
+  signature?: SignatureCheck | null;
 }
 
 export interface CapturedRequest extends RequestSummary {
