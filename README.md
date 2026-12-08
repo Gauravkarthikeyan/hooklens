@@ -32,6 +32,11 @@ service holding your payloads.
   posts become a table, binary gets a hex dump.
 - **Replay.** Re-send any request to `http://localhost:3000` (or anywhere) with
   the same method, headers and body, and see what your server answered.
+- **Signature checks.** Give an inbox your Stripe, GitHub or Slack signing
+  secret and every request gets a verdict, with the reason when it fails:
+  wrong secret, missing header, a `v0`-only Stripe header, or a timestamp too
+  far from arrival. It answers the question I always end up asking at 1 a.m.:
+  is my handler wrong, or was this request never signed with that secret?
 - **Copy as curl.** One click, including binary bodies.
 - **Control the response.** Make an inbox answer `500`, `204`, a custom body, or
   wait 8 seconds before answering, to see how a sender retries.
@@ -50,6 +55,8 @@ service holding your payloads.
 | Headers | What the inbox answers |
 |---|---|
 | ![All 14 headers of a GitHub pull_request delivery, including x-github-event and x-hub-signature-256](docs/headers.png) | ![The response settings dialog with the slow 8 second preset selected](docs/settings.png) |
+
+![A Stripe charge.refunded event flagged red: "Stripe signature invalid. No v1 signature matches this secret", with green shields on the five correctly signed events above it in the list](docs/signatures.png)
 
 | Jump anywhere with ⌘K | First run |
 |---|---|
@@ -117,6 +124,7 @@ With `HOOKLENS_TOKEN` set, send `Authorization: Bearer <token>`.
 | `GET` `POST` | `/api/inboxes` | List inboxes / create one (`{"name": "..."}`) |
 | `GET` `PATCH` `DELETE` | `/api/inboxes/:id` | Read, rename, delete |
 | `PUT` | `/api/inboxes/:id/response` | `{"status", "contentType", "body", "delayMs"}` |
+| `PUT` | `/api/inboxes/:id/verify` | `{"provider": "stripe" \| "github" \| "slack", "secret"}`, or `{"provider": null}` to turn off |
 | `GET` `DELETE` | `/api/inboxes/:id/requests` | List (newest first, `?limit=&before=`) / clear |
 | `GET` | `/api/inboxes/:id/stream` | Server-Sent Events: one `request` event per capture |
 | `GET` `DELETE` | `/api/requests/:id` | Full request (body as base64) / delete |
@@ -147,6 +155,16 @@ curl -s -X POST localhost:8787/h/kV4z_Ru6XHrS/hooks -d '{"type":"ping"}'
   Stripe-style signatures carry a timestamp, so a replay older than the
   sender's tolerance (5 minutes for Stripe's libraries) fails verification
   unless you widen the tolerance in development.
+- **Signatures are checked when you look, not when the request lands.** The
+  verdict is computed from the stored raw bytes each time the list or a request
+  is read, so changing the secret re-checks history. Timestamps are judged
+  against when hooklens *received* the request, not against now, so a
+  week-old capture still tells you whether it was valid on arrival. Each
+  scheme follows the provider's docs and the tests use GitHub's and Slack's
+  published examples: Stripe signs `t.body` and only `v1` entries count (any
+  of several, for rolled secrets); GitHub signs the body (`sha256=`); Slack
+  signs `v0:timestamp:body`. All three are HMAC-SHA256, compared in constant
+  time, with Stripe's and Slack's 5-minute window.
 - **Frontend:** React 19, Vite, Tailwind CSS v4 and
   [shadcn/ui](https://ui.shadcn.com) (Radix underneath) for dialogs, tabs,
   the command palette, resizable panes and toasts. The components are
@@ -159,7 +177,7 @@ curl -s -X POST localhost:8787/h/kV4z_Ru6XHrS/hooks -d '{"type":"ping"}'
 
 ```sh
 npm run dev        # API on :8787 with reload, UI on Vite's dev server (proxied)
-npm test           # 32 tests: capture, API, auth, replay, retention, formatters
+npm test           # 44 tests: capture, API, auth, replay, retention, signatures, formatters
 npm run typecheck
 ```
 
@@ -169,6 +187,9 @@ npm run typecheck
   ingest thousands of requests per second.
 - The live stream doesn't replay what you missed while disconnected; the list
   reloads when you reopen an inbox.
+- Signing secrets are stored in plain text in the SQLite file (the API only
+  ever returns their last four characters). Protect the file like you'd
+  protect a `.env`.
 - Capture URLs are unauthenticated by design. Anyone with the URL can post to
   it, and anyone with `HOOKLENS_TOKEN` can read everything.
 
