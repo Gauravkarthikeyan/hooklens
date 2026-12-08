@@ -16,9 +16,30 @@ const WHERE: Record<Provider, { header: string; secret: string; placeholder: str
   slack: { header: "X-Slack-Signature", secret: "the app's Signing Secret (Basic Information → App Credentials)", placeholder: "signing secret" },
 };
 
-export function VerifyDialog({ inbox, trigger, onSaved }: { inbox: Inbox; trigger: ReactElement; onSaved: (i: Inbox) => void }) {
+/** Which sender a request came from, judged by its signature header. */
+export function detectProvider(headers: [string, string][] | undefined): Provider | undefined {
+  const names = new Set(headers?.map(([k]) => k.toLowerCase()));
+  if (names.has("stripe-signature")) return "stripe";
+  if (names.has("x-hub-signature-256")) return "github";
+  if (names.has("x-slack-signature")) return "slack";
+  return undefined;
+}
+
+export function VerifyDialog({
+  inbox,
+  trigger,
+  onSaved,
+  detected,
+}: {
+  inbox: Inbox;
+  trigger: ReactElement;
+  onSaved: (i: Inbox) => void;
+  /** Sender guessed from the newest request, used when nothing is set yet. */
+  detected?: Provider;
+}) {
+  const initial = inbox.verify?.provider ?? detected ?? "stripe";
   const [open, setOpen] = useState(false);
-  const [provider, setProvider] = useState<Provider>(inbox.verify?.provider ?? "stripe");
+  const [provider, setProvider] = useState<Provider>(initial);
   const [secret, setSecret] = useState("");
   const [busy, setBusy] = useState(false);
 
@@ -46,7 +67,7 @@ export function VerifyDialog({ inbox, trigger, onSaved }: { inbox: Inbox; trigge
       onOpenChange={(o) => {
         setOpen(o);
         if (o) {
-          setProvider(inbox.verify?.provider ?? "stripe");
+          setProvider(initial);
           setSecret("");
         }
       }}

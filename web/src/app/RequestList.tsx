@@ -5,15 +5,18 @@ import { Input } from "@/components/ui/input";
 import { Kbd } from "@/components/ui/kbd";
 import { Skeleton } from "@/components/ui/skeleton";
 import { bytes, dayLabel, relativeTime } from "@/lib/format";
+import { api } from "@/lib/api";
 import type { RequestSummary } from "@/lib/types";
 import { cn } from "@/lib/utils";
 
 export function RequestList({
+  inboxId,
   requests,
   selectedId,
   onSelect,
   isFresh,
 }: {
+  inboxId: string;
   requests: RequestSummary[] | null;
   selectedId?: string;
   onSelect: (id: string) => void;
@@ -30,11 +33,27 @@ export function RequestList({
     return () => clearInterval(t);
   }, []);
 
+  // Typing searches on the server, so text inside bodies and headers matches
+  // too; the event label is matched here since the server doesn't store it.
+  const [found, setFound] = useState<RequestSummary[] | null>(null);
+  const q = filter.trim();
+  useEffect(() => {
+    if (!q) return setFound(null);
+    let live = true;
+    const t = setTimeout(() => {
+      void api.requests(inboxId, undefined, q).then((list) => live && setFound(list));
+    }, 200);
+    return () => {
+      live = false;
+      clearTimeout(t);
+    };
+  }, [inboxId, q, requests]);
   const shown = useMemo(() => {
-    const q = filter.trim().toLowerCase();
     if (!requests || !q) return requests;
-    return requests.filter((r) => `${r.method} ${r.path}?${r.query} ${r.contentType ?? ""} ${r.hint ?? ""}`.toLowerCase().includes(q));
-  }, [requests, filter]);
+    const byHint = requests.filter((r) => r.hint?.toLowerCase().includes(q.toLowerCase()));
+    const ids = new Set((found ?? []).map((r) => r.id));
+    return [...(found ?? []), ...byHint.filter((r) => !ids.has(r.id))].sort((a, b) => b.receivedAt - a.receivedAt);
+  }, [requests, q, found]);
 
   // j/k and the arrow keys move through the list like a mail client; "/" filters.
   useEffect(() => {
@@ -69,7 +88,7 @@ export function RequestList({
             value={filter}
             onChange={(e) => setFilter(e.target.value)}
             onKeyDown={(e) => e.key === "Escape" && (setFilter(""), e.currentTarget.blur())}
-            placeholder="Filter by event, path, method"
+            placeholder="Search events, paths, headers, bodies"
             aria-label="Filter requests"
             className="h-8 pl-8 pr-8"
           />

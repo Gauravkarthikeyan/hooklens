@@ -1,4 +1,4 @@
-import { Eraser, Reply, ShieldCheck, ShieldOff, Trash2 } from "lucide-react";
+import { Download, Eraser, Reply, ShieldCheck, ShieldOff, Trash2 } from "lucide-react";
 import { useEffect, useMemo, useRef, useState, useSyncExternalStore } from "react";
 import { toast } from "sonner";
 import { Confirm, CopyButton, IconAction, InboxGlyph } from "@/components/bits";
@@ -15,7 +15,7 @@ import { EmptyInbox } from "./EmptyInbox";
 import { RequestDetail } from "./RequestDetail";
 import { RequestList } from "./RequestList";
 import { ResponseSettingsDialog } from "./ResponseSettingsDialog";
-import { PROVIDER_NAME, VerifyDialog } from "./VerifyDialog";
+import { PROVIDER_NAME, VerifyDialog, detectProvider } from "./VerifyDialog";
 
 const STATUS_TEXT: Record<LiveStatus, string> = { live: "Live", connecting: "Connecting", offline: "Offline" };
 
@@ -77,11 +77,22 @@ export function InboxView({
     onDeleted(inbox.id);
   };
 
+  const download = async () => {
+    try {
+      const { name, blob } = await api.exportInbox(inbox.id);
+      const a = Object.assign(document.createElement("a"), { href: URL.createObjectURL(blob), download: name });
+      a.click();
+      URL.revokeObjectURL(a.href);
+    } catch (err) {
+      toast.error("Export failed", { description: err instanceof Error ? err.message : String(err) });
+    }
+  };
+
   const r = inbox.response;
   const answers = `${r.status}${r.delayMs ? ` · ${(r.delayMs / 1000).toFixed(1)} s` : ""}`;
   const url = captureUrl(inbox.id);
 
-  const list = <RequestList requests={requests} selectedId={requestId} onSelect={select} isFresh={isFresh} />;
+  const list = <RequestList inboxId={inbox.id} requests={requests} selectedId={requestId} onSelect={select} isFresh={isFresh} />;
   const detail = requestId ? (
     <RequestDetail
       key={`${requestId}:${verifyKey}`}
@@ -116,6 +127,7 @@ export function InboxView({
         <div className="ml-auto flex items-center gap-1">
           <VerifyDialog
             inbox={inbox}
+            detected={detectProvider(requests?.[0]?.headers)}
             onSaved={onChanged}
             trigger={
               <Button size="sm" variant="outline" className="gap-1.5">
@@ -135,6 +147,9 @@ export function InboxView({
               </Button>
             }
           />
+          <IconAction label="Download as JSON" onClick={() => void download()} disabled={!requests?.length}>
+            <Download />
+          </IconAction>
           <Confirm
             trigger={
               <IconAction label="Clear all requests">

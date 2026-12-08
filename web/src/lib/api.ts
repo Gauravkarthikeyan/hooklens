@@ -48,12 +48,20 @@ export const api = {
   setResponse: (id: string, r: ResponseSettings) => call<Inbox>(`/inboxes/${id}/response`, { method: "PUT", ...json(r) }),
   setVerify: (id: string, v: { provider: Provider; secret: string } | { provider: null }) =>
     call<Inbox>(`/inboxes/${id}/verify`, { method: "PUT", ...json(v) }),
-  requests: (inboxId: string, before?: number) =>
-    call<RequestSummary[]>(`/inboxes/${inboxId}/requests?limit=100${before ? `&before=${before}` : ""}`),
+  requests: (inboxId: string, before?: number, q?: string) =>
+    call<RequestSummary[]>(`/inboxes/${inboxId}/requests?limit=100${before ? `&before=${before}` : ""}${q ? `&q=${encodeURIComponent(q)}` : ""}`),
   clear: (inboxId: string) => call<{ deleted: number }>(`/inboxes/${inboxId}/requests`, { method: "DELETE" }),
   request: (id: string) => call<CapturedRequest>(`/requests/${id}`),
   deleteRequest: (id: string) => call<void>(`/requests/${id}`, { method: "DELETE" }),
   replay: (id: string, target: string) => call<ReplayResult>(`/requests/${id}/replay`, { method: "POST", ...json({ target }) }),
+  /** The whole inbox as a JSON file; fetched (not linked) so the token header goes along. */
+  exportInbox: async (inboxId: string) => {
+    const token = getToken();
+    const res = await fetch(`/api/inboxes/${inboxId}/export`, { headers: token ? { authorization: `Bearer ${token}` } : {} });
+    if (!res.ok) throw new Error(`HTTP ${res.status}`);
+    const name = /filename="([^"]+)"/.exec(res.headers.get("content-disposition") ?? "")?.[1] ?? "hooklens-export.json";
+    return { name, blob: await res.blob() };
+  },
   /** EventSource can't send headers, so the token goes in the query string. */
   streamUrl: (inboxId: string) => {
     const token = getToken();
