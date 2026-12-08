@@ -32,6 +32,8 @@ service holding your payloads.
   posts become a table, binary gets a hex dump.
 - **Replay.** Re-send any request to `http://localhost:3000` (or anywhere) with
   the same method, headers and body, and see what your server answered.
+  Signed with a fresh timestamp if you like, so a Stripe event from an hour
+  ago still gets past your handler's replay window.
 - **Signature checks.** Give an inbox your Stripe, GitHub or Slack signing
   secret and every request gets a verdict, with the reason when it fails:
   wrong secret, missing header, a `v0`-only Stripe header, or a timestamp too
@@ -53,7 +55,7 @@ service holding your payloads.
 
 | Replay to localhost | Form bodies |
 |---|---|
-| ![The replay tab: target http://localhost:3000, the dev server's 200 OK answer in 17 ms and its JSON body](docs/replay.png) | ![A Slack slash command shown as a table of form fields](docs/form.png) |
+| ![The replay tab for a six-minute-old Stripe invoice.paid event: "Re-sign with a fresh timestamp" is ticked and the local handler answered 200 OK in 4 ms](docs/replay.png) | ![A Slack slash command shown as a table of form fields](docs/form.png) |
 
 | Headers | What the inbox answers |
 |---|---|
@@ -132,7 +134,7 @@ With `HOOKLENS_TOKEN` set, send `Authorization: Bearer <token>`.
 | `GET` | `/api/inboxes/:id/export` | Every request with its body, oldest first, as a JSON download |
 | `GET` | `/api/inboxes/:id/stream` | Server-Sent Events: one `request` event per capture |
 | `GET` `DELETE` | `/api/requests/:id` | Full request (body as base64) / delete |
-| `POST` | `/api/requests/:id/replay` | `{"target": "http://localhost:3000"}` |
+| `POST` | `/api/requests/:id/replay` | `{"target": "http://localhost:3000", "resign": false}` (`resign` needs a signing secret on the inbox) |
 
 ```sh
 curl -s localhost:8787/api/inboxes -d '{"name":"stripe"}'
@@ -155,10 +157,11 @@ curl -s -X POST localhost:8787/h/kV4z_Ru6XHrS/hooks -d '{"type":"ping"}'
   be checked against exactly what was sent and binary payloads survive.
 - **Replay drops hop-by-hop headers** (`host`, `content-length`, `connection`…)
   and keeps everything else, including signature headers, so your handler can
-  verify the original signature against the original raw body. One catch:
-  Stripe-style signatures carry a timestamp, so a replay older than the
-  sender's tolerance (5 minutes for Stripe's libraries) fails verification
-  unless you widen the tolerance in development.
+  verify the original signature against the original raw body. Stripe and
+  Slack signatures carry a timestamp, though, so replaying anything older than
+  5 minutes fails a correct handler. If the inbox has a signing secret,
+  **Re-sign with a fresh timestamp** swaps in a new signature made with that
+  secret at replay time; the body is sent byte for byte as captured.
 - **Signatures are checked when you look, not when the request lands.** The
   verdict is computed from the stored raw bytes each time the list or a request
   is read, so changing the secret re-checks history. Timestamps are judged
@@ -181,7 +184,7 @@ curl -s -X POST localhost:8787/h/kV4z_Ru6XHrS/hooks -d '{"type":"ping"}'
 
 ```sh
 npm run dev        # API on :8787 with reload, UI on Vite's dev server (proxied)
-npm test           # 46 tests: capture, API, auth, replay, retention, signatures, formatters
+npm test           # 50 tests: capture, API, auth, replay, retention, signatures, formatters
 npm run typecheck
 ```
 
