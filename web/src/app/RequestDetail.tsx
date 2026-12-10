@@ -1,5 +1,5 @@
 import { ShieldAlert, ShieldCheck, Trash2 } from "lucide-react";
-import { useEffect, useState } from "react";
+import { lazy, Suspense, useEffect, useState } from "react";
 import { toast } from "sonner";
 import { Confirm, CopyButton, IconAction, MethodPill } from "@/components/bits";
 import { Skeleton } from "@/components/ui/skeleton";
@@ -8,8 +8,10 @@ import { api, captureUrl } from "@/lib/api";
 import { bytes, clockTime, fullUrl, relativeTime, toCurl } from "@/lib/format";
 import type { CapturedRequest } from "@/lib/types";
 import { BodyViewer, KeyValueTable } from "./BodyViewer";
-import { ReplayPanel } from "./ReplayPanel";
 import { PROVIDER_NAME } from "./VerifyDialog";
+
+// Only mounted when the Replay tab is open.
+const ReplayPanel = lazy(() => import("./ReplayPanel").then((m) => ({ default: m.ReplayPanel })));
 
 export function RequestDetail({ requestId, onDeleted }: { requestId: string; onDeleted: (id: string) => void }) {
   const [req, setReq] = useState<CapturedRequest | null>(null);
@@ -127,7 +129,9 @@ export function RequestDetail({ requestId, onDeleted }: { requestId: string; onD
           <KeyValueTable rows={query} empty="No query string on this request." />
         </TabsContent>
         <TabsContent value="replay" className="flex min-h-0 flex-col">
-          <ReplayPanel request={req} />
+          <Suspense fallback={<Skeleton className="m-4 h-40" />}>
+            <ReplayPanel request={req} />
+          </Suspense>
         </TabsContent>
       </Tabs>
     </div>

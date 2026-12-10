@@ -1,5 +1,5 @@
 import { Menu } from "lucide-react";
-import { useCallback, useEffect, useState } from "react";
+import { lazy, Suspense, useCallback, useEffect, useState } from "react";
 import { toast } from "sonner";
 import { Logo, ThemeMenu } from "@/components/bits";
 import { Button } from "@/components/ui/button";
@@ -8,11 +8,15 @@ import { TooltipProvider } from "@/components/ui/tooltip";
 import { AuthError, api } from "@/lib/api";
 import { navigate, useRoute } from "@/lib/router";
 import type { Inbox } from "@/lib/types";
-import { CommandPalette, ShortcutsDialog, useGlobalKeys } from "./CommandPalette";
 import { InboxView } from "./InboxView";
 import { Sidebar } from "./Sidebar";
 import { TokenGate } from "./TokenGate";
+import { useGlobalKeys } from "./useGlobalKeys";
 import { Welcome } from "./Welcome";
+
+// The palette (cmdk) and the shortcuts sheet load the first time they're opened.
+const CommandPalette = lazy(() => import("./CommandPalette").then((m) => ({ default: m.CommandPalette })));
+const ShortcutsDialog = lazy(() => import("./CommandPalette").then((m) => ({ default: m.ShortcutsDialog })));
 
 export function App() {
   const route = useRoute();
@@ -22,6 +26,11 @@ export function App() {
   const [menuOpen, setMenuOpen] = useState(false);
   const [palette, setPalette] = useState(false);
   const [help, setHelp] = useState(false);
+  // Stay mounted after the first open, so the close animation still plays.
+  const [paletteUsed, setPaletteUsed] = useState(false);
+  const [helpUsed, setHelpUsed] = useState(false);
+  if (palette && !paletteUsed) setPaletteUsed(true);
+  if (help && !helpUsed) setHelpUsed(true);
   useGlobalKeys(
     useCallback(() => setPalette((o) => !o), []),
     useCallback(() => setHelp(true), []),
@@ -111,8 +120,12 @@ export function App() {
           )}
         </main>
       </div>
-      <CommandPalette open={palette} onOpenChange={setPalette} inboxes={inboxes} onCreate={create} onHelp={() => setHelp(true)} />
-      <ShortcutsDialog open={help} onOpenChange={setHelp} />
+      <Suspense>
+        {paletteUsed && (
+          <CommandPalette open={palette} onOpenChange={setPalette} inboxes={inboxes} onCreate={create} onHelp={() => setHelp(true)} />
+        )}
+        {helpUsed && <ShortcutsDialog open={help} onOpenChange={setHelp} />}
+      </Suspense>
       <Toaster position="bottom-right" />
     </TooltipProvider>
   );

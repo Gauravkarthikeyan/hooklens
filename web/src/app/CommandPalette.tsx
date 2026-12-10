@@ -1,5 +1,4 @@
 import { Keyboard, Monitor, Moon, Plus, Sun } from "lucide-react";
-import { useEffect } from "react";
 import { InboxGlyph } from "@/components/bits";
 import { CommandDialog, CommandEmpty, CommandGroup, CommandInput, CommandItem, CommandList, CommandSeparator, CommandShortcut } from "@/components/ui/command";
 import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle } from "@/components/ui/dialog";
@@ -8,24 +7,6 @@ import { relativeTime } from "@/lib/format";
 import { navigate } from "@/lib/router";
 import { setChoice } from "@/lib/theme";
 import type { Inbox } from "@/lib/types";
-
-const isTyping = (e: KeyboardEvent) => (e.target as HTMLElement).closest("input, textarea, [contenteditable=true]") !== null;
-
-/** ⌘K / Ctrl+K opens the palette, "?" the shortcuts sheet. */
-export function useGlobalKeys(openPalette: () => void, openHelp: () => void) {
-  useEffect(() => {
-    const onKey = (e: KeyboardEvent) => {
-      if (e.key.toLowerCase() === "k" && (e.metaKey || e.ctrlKey)) {
-        e.preventDefault();
-        openPalette();
-      } else if (e.key === "?" && !isTyping(e)) {
-        openHelp();
-      }
-    };
-    window.addEventListener("keydown", onKey);
-    return () => window.removeEventListener("keydown", onKey);
-  }, [openPalette, openHelp]);
-}
 
 export function CommandPalette({
   open,

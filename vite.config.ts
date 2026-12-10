@@ -13,5 +13,14 @@ export default defineConfig({
   server: {
     proxy: { "/api": "http://localhost:8787", "/h": "http://localhost:8787" },
   },
-  build: { outDir: "dist", emptyOutDir: true },
+  build: {
+    outDir: "dist",
+    emptyOutDir: true,
+    rolldownOptions: {
+      output: {
+        // React changes far less often than the app: its own chunk stays cached across releases.
+        advancedChunks: { groups: [{ name: "react", test: /node_modules[\\/](react|react-dom|scheduler)[\\/]/ }] },
+      },
+    },
+  },
 });
