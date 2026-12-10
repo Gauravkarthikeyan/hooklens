@@ -6,7 +6,7 @@ many times as you need.
 
 <picture>
   <source media="(prefers-color-scheme: light)" srcset="docs/inbox-light.png">
-  <img alt="hooklens showing a Stripe inbox: a live list of webhook requests labelled by event (charge.refunded, invoice.payment_failed, invoice.paid…) and the selected invoice.payment_failed event's JSON body, syntax-highlighted" src="docs/inbox-dark.png">
+  <img alt="hooklens showing a Stripe inbox: a live list of webhook requests labelled by event (charge.refunded, invoice.payment_failed, invoice.paid…) each with a green signature shield except a red one on a charge.refunded signed with the wrong secret, and the selected invoice.payment_failed event marked "Stripe signature valid" above its JSON body" src="docs/inbox-dark.png">
 </picture>
 
 Every time I wired up a webhook I ended up with the same loop: trigger an event
